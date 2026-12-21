@@ -238,7 +238,9 @@ details summary{cursor:pointer;font-weight:600;min-height:36px;display:flex;alig
         <h4>Something look off?</h4>
         <p class="note" style="margin:0 0 6px">Tap what's bothering you. The preview fixes it, and you get the Affinity steps to fix it too.</p>
         <div class="chips" id="fixes"></div>
-        <div id="faceBox" style="display:none;margin-top:8px"><button type="button" id="faceClick" aria-pressed="false">Click the face</button> <span class="note" id="faceNote"></span>
+        <div id="noiseBox" style="display:none;margin-top:8px"><label class="ctl" style="color:var(--ink)">Grain removal <span class="note">light</span><input id="noiseAmt" type="range" min="10" max="100" value="50"><span class="note">strong</span> <span id="noiseAmtv">50</span></label></div>
+        <div id="smoothBox" style="display:none;margin-top:8px"><label class="ctl" style="color:var(--ink)">Skin smoothing <span class="note">subtle</span><input id="smoothAmt" type="range" min="10" max="100" value="45"><span class="note">soft</span> <span id="smoothAmtv">45</span></label></div>
+        <div id="faceBox" style="display:none;margin-top:8px"><button type="button" id="faceClick" aria-pressed="false">Click faces</button> <button type="button" id="faceClear">Back to automatic</button> <span class="note" id="faceNote"></span>
           <label class="ctl" style="color:var(--ink);margin-top:6px">Face lift <span class="note">subtle</span><input id="faceAmt" type="range" min="0" max="100" value="50"><span class="note">more</span> <span id="faceAmtv">50</span></label></div>
       </div>
       <label class="ctl" style="color:var(--ink)">Strength <input id="amt" type="range" min="0" max="150" value="100"> <span id="amtv">100%</span></label>
@@ -659,13 +661,14 @@ const FX={
   fxGrain:['Film grain','Add a Noise live filter (Add Noise) at about 3–6%, monochromatic, so you can adjust it later. Add grain last, after all other edits and any resizing.']
 };
 const vb=$('vibes');vb.innerHTML=Object.entries(VIBES).map(([k,v])=>`<button type="button" data-vibe="${k}" aria-pressed="${k==='natural'}">${v.name}</button>`).join('');
-const FIXES={white:'White clothing turned a color',skin:'Skin looks orange, red or gray',blue:'Jeans or blue clothing changed color',blown:'Bright areas lost detail',face:'Face is too dark',crushed:'Shadows are too black',busy:'Background is distracting',strong:'The look is too strong'};
+const FIXES={white:'White clothing turned a color',skin:'Skin looks orange, red or gray',noise:'Photo is grainy or noisy',smooth:'Smooth skin',blue:'Jeans or blue clothing changed color',blown:'Bright areas lost detail',face:'Face is too dark',crushed:'Shadows are too black',busy:'Background is distracting',strong:'The look is too strong'};
 const fixOn=new Set();let whiteTint=null;
 $('fixes').innerHTML=Object.entries(FIXES).map(([k,v])=>`<button type="button" data-fix="${k}" aria-pressed="false">${v}</button>`).join('');
-$('faceClick').addEventListener('click',()=>{traceMode=traceMode==='face'?null:'face';$('faceClick').setAttribute('aria-pressed',traceMode==='face');document.querySelectorAll('[data-trace]').forEach(x=>x.setAttribute('aria-pressed','false'));$('cv').style.cursor=traceMode?'pointer':'crosshair';});
+$('faceClear').addEventListener('click',()=>{facePts=[];faceCache=null;traceMode=null;$('faceClick').setAttribute('aria-pressed','false');draw();});
+$('faceClick').addEventListener('click',()=>{if(traceMode!=='face'){facePts=[];faceCache=null;}traceMode=traceMode==='face'?null:'face';$('faceClick').setAttribute('aria-pressed',traceMode==='face');$('faceClick').textContent=traceMode==='face'?'Done clicking faces':'Click faces';$('faceNote').textContent=traceMode==='face'?'Click each face you want brighter, then press Done.':$('faceNote').textContent;document.querySelectorAll('[data-trace]').forEach(x=>x.setAttribute('aria-pressed','false'));$('cv').style.cursor=traceMode?'pointer':'crosshair';});
 $('fixes').addEventListener('click',e=>{const b=e.target.closest('[data-fix]');if(!b)return;const k=b.dataset.fix;
   if(fixOn.has(k))fixOn.delete(k);else{fixOn.add(k);if(k==='strong'&&+$('amt').value>65){$('amt').value=65;$('amtv').textContent='65%';}}
-  b.setAttribute('aria-pressed',fixOn.has(k));$('faceBox').style.display=fixOn.has('face')?'block':'none';draw();});
+  b.setAttribute('aria-pressed',fixOn.has(k));$('faceBox').style.display=fixOn.has('face')?'block':'none';$('noiseBox').style.display=fixOn.has('noise')?'block':'none';$('smoothBox').style.display=fixOn.has('smooth')?'block':'none';draw();});
 let mix={natural:100};
 const NUM=['M','C','S','W','hl','sh','fade','vig','low','clar'];
 function getV(){
@@ -707,7 +710,7 @@ async function openStudio(p){
   $('studioName').textContent=p.name+(p.raw?' · showing the preview stored inside the RAW file':'');
   try{
     const bmp=await decode(p.file);const c=toCanvas(bmp,1400,p.rot);bmp.close();
-    base=c.getContext('2d').getImageData(0,0,c.width,c.height);stats=analyze(c);focus={x:stats.fx,y:stats.fy};userLight=null;parts=[];partVer++;clickGrid=null;updParts();facePt=null;faceCache=null;objs=[];objCur=-1;objVer++;fillCache=null;renderObjs();resetTrace(c.width,c.height);
+    base=c.getContext('2d').getImageData(0,0,c.width,c.height);stats=analyze(c);focus={x:stats.fx,y:stats.fy};userLight=null;parts=[];partVer++;clickGrid=null;updParts();facePts=[];faceCache=null;objs=[];objCur=-1;objVer++;fillCache=null;renderObjs();resetTrace(c.width,c.height);
     $('cv').width=c.width;$('cv').height=c.height;
   }catch(e){$('studioName').textContent='That file could not be opened for a preview.';return;}
   $('studio').scrollIntoView({behavior:'smooth',block:'start'});
@@ -821,6 +824,7 @@ async function findSubject(){ // a small subject-finding model that runs entirel
     const g=cx.createImageData(S,S);for(let i=0;i<S*S;i++){const v=(pr[i]-mn)/(mx-mn||1)*255;g.data[i*4]=g.data[i*4+1]=g.data[i*4+2]=v;g.data[i*4+3]=255;}
     cx.putImageData(g,0,0);const up=document.createElement('canvas');up.width=W;up.height=H;const ux=up.getContext('2d',{willReadFrequently:true});ux.imageSmoothingQuality='high';ux.drawImage(c,0,0,W,H);
     const ud=ux.getImageData(0,0,W,H).data;let m=new Float32Array(W*H);for(let i=0;i<W*H;i++){const v=ud[i*4]/255;m[i]=v<=.2?0:v>=.6?1:(v-.2)/.4;}
+    {let area=0;for(let i=0;i<W*H;i+=7)if(m[i]>.5)area++;if(area*7<W*H*.006)m.fill(0);} // a tiny speck is not a subject (scenery photos)
     m=fillHoles(m,W,H);const gq=guided(m,W,H,Math.max(3,Math.round(W/300)),.0015);for(let i=0;i<W*H;i++){const v=gq[i];m[i]=v<=.3?0:v>=.6?1:(v-.3)/.3;}
     if(base===b){smart=m;smartFor=b;maskCache=null;softCache=null;faceCache=null;$('smartNote').textContent='Subject found automatically. Click to add anything it missed, Alt/Option+click to remove extra.';draw();if(current)markDirty(current);}
   }catch(e){$('smartNote').textContent='The smart subject finder couldn\'t run in this browser, so clicking and the basic finder are being used.';}
@@ -982,30 +986,38 @@ function objInfo(o,W,H,M){
   const ht=hist.reduce((p,q)=>p+q,0)||1,hp=Math.max(...hist)/ht,hb=hist.indexOf(Math.max(...hist))*10+5;
   return{area:n/(W*H),texture:tex/(tn||1),lines:hp>.22&&ht/rn>3,lineDir:(hb>45&&hb<135)?'horizontal':'vertical',nearSubject:sub/(rn||1)>.15};
 }
-let facePt=null,faceCache=null,faceFound=false,faceLift=0;
+let facePts=[],faceCache=null,faceFound=false,faceCount=0,faceLift=0;
 function faceMask(W,H,M){
-  const key=[W,H,facePt&&facePt.x.toFixed(3),facePt&&facePt.y.toFixed(3),maskCache&&maskCache.key].join();
+  const key=[W,H,JSON.stringify(facePts),maskCache&&maskCache.key].join();
   if(faceCache&&faceCache.key===key)return faceCache.m;
   const d=base.data,C=8,gw=Math.ceil(W/C),gh=Math.ceil(H/C),sk=new Float32Array(gw*gh),n=new Float32Array(gw*gh),sub=new Float32Array(gw*gh);
   for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2){const p=(y*W+x)*4,r=d[p],g=d[p+1],b=d[p+2],Y=.299*r+.587*g+.114*b,cb=128-.1687*r-.3313*g+.5*b,cr=128+.5*r-.4187*g-.0813*b,c=((y/C)|0)*gw+((x/C)|0);
-    n[c]++;if(Y>22&&cb>=74&&cb<=128&&cr>=134&&cr<=178&&r>b)sk[c]++;if(M)sub[c]+=M[y*W+x];}
-  const isS=new Uint8Array(gw*gh);for(let i=0;i<sk.length;i++){sk[i]/=n[i]||1;sub[i]/=n[i]||1;isS[i]=sk[i]>.45&&(!M||sub[i]>.35||facePt)?1:0;}
+    n[c]++;if(Y>22&&cb>=72&&cb<=130&&cr>=134&&cr<=184&&r>b)sk[c]++;if(M)sub[c]+=M[y*W+x];}
+  const isS=new Uint8Array(gw*gh);for(let i=0;i<sk.length;i++){sk[i]/=n[i]||1;sub[i]/=n[i]||1;isS[i]=sk[i]>.35&&(!M||sub[i]>.35||facePts.length)?1:0;}
+  { // join fragments of one face (grain, freckles, shadows split it into pieces)
+    const f=sep1(sep1(Float32Array.from(isS),gw,gh,1,'max'),gw,gh,1,'min');for(let i=0;i<isS.length;i++)isS[i]=f[i]>.5?1:0;}
   { // remove thin strands (wood grain along the subject's edge) so they can't connect to the face
     const f=Float32Array.from(isS);let o2=sep1(sep1(f,gw,gh,1,'min'),gw,gh,1,'max');
-    if(!facePt)for(let i=0;i<isS.length;i++)isS[i]=o2[i]>.5?1:0;
+    if(!facePts.length)for(let i=0;i<isS.length;i++)isS[i]=o2[i]>.5?1:0;
   }
   // connected skin regions
   const lab=new Int32Array(gw*gh).fill(-1),comps=[];
   for(let i=0;i<isS.length;i++){if(!isS[i]||lab[i]>=0)continue;const q=[i],cells=[];lab[i]=comps.length;
     while(q.length){const j=q.pop();cells.push(j);const x=j%gw,y=(j/gw)|0;for(const k of[x>0?j-1:-1,x<gw-1?j+1:-1,y>0?j-gw:-1,y<gh-1?j+gw:-1])if(k>=0&&isS[k]&&lab[k]<0){lab[k]=comps.length;q.push(k);}}
     comps.push(cells);}
-  let pick=null;
-  if(facePt){const c=Math.min(gh-1,(facePt.y*H/C)|0)*gw+Math.min(gw-1,(facePt.x*W/C)|0);
-    let best=1e9;comps.forEach(cs=>{for(const j of cs){const dd=Math.hypot(j%gw-c%gw,((j/gw)|0)-((c/gw)|0));if(dd<best){best=dd;pick=cs;}}});if(best>6)pick=null;
-    if(!pick){pick=[];const R=Math.round(Math.min(gw,gh)*.05);for(let y=-R;y<=R;y++)for(let x=-R;x<=R;x++){const xx=c%gw+x,yy=((c/gw)|0)+y;if(xx>=0&&yy>=0&&xx<gw&&yy<gh&&Math.hypot(x,y*1.2)<=R)pick.push(yy*gw+xx);}}}
-  else{let bs=0;comps.forEach(cs=>{if(cs.length<3||cs.length>gw*gh*.12)return;let sy=0,ss=0,xs=[],ys=[];cs.forEach(j=>{sy+=(j/gw|0);ss+=M?sub[j]:1;xs.push(j%gw);ys.push(j/gw|0);});
-      const cy=sy/cs.length/gh,w=Math.max(...xs)-Math.min(...xs)+1,h=Math.max(...ys)-Math.min(...ys)+1,shape=Math.min(w,h)/Math.max(w,h);
-      const sc=cs.length**.6*(1.25-cy)*(.3+ss/cs.length)*(.4+shape);if(sc>bs){bs=sc;pick=cs;}});}
+  let picks=[];
+  if(facePts.length){ // faces you clicked: one area per click
+    for(const fp of facePts){const c=Math.min(gh-1,(fp.y*H/C)|0)*gw+Math.min(gw-1,(fp.x*W/C)|0);let pick=null,best=1e9;
+      comps.forEach(cs=>{if(cs.length>gw*gh*.12)return;for(const j of cs){const dd=Math.hypot(j%gw-c%gw,((j/gw)|0)-((c/gw)|0));if(dd<best){best=dd;pick=cs;}}});if(best>6)pick=null;
+      if(!pick){pick=[];const R=Math.round(Math.min(gw,gh)*.05);for(let y=-R;y<=R;y++)for(let x=-R;x<=R;x++){const xx=c%gw+x,yy=((c/gw)|0)+y;if(xx>=0&&yy>=0&&xx<gw&&yy<gh&&Math.hypot(x,y*1.2)<=R)pick.push(yy*gw+xx);}}
+      picks.push(pick);}}
+  else{ // automatic: every face-like skin area, not just the best one (couples, families, teams)
+    const sc=[];comps.forEach(cs=>{if(cs.length<3||cs.length>gw*gh*.12)return;let sy=0,ss=0,xs=[],ys=[];cs.forEach(j=>{sy+=(j/gw|0);ss+=M?sub[j]:1;xs.push(j%gw);ys.push(j/gw|0);});
+      const w=Math.max(...xs)-Math.min(...xs)+1,h=Math.max(...ys)-Math.min(...ys)+1,shape=Math.min(w,h)/Math.max(w,h),fill=cs.length/(w*h);
+      if(shape<.45||fill<.45)return; // faces are roundish and solid; arms and hands are long or scattered
+      sc.push([cs.length**.6*(.3+ss/cs.length)*(.4+shape),cs,M?ss/cs.length:1]);});
+    sc.sort((a,b)=>b[0]-a[0]);if(sc.length){const top=sc[0][0],big=Math.max(...sc.map(x=>x[1].length));picks=sc.filter(x=>x[0]>=top*.3&&x[1].length>=big*.25&&x[2]>.45).slice(0,12).map(x=>x[1]);}}
+  const pick=picks.length?picks.flat():null;faceCount=picks.length;
   faceFound=!!pick;
   let m=new Float32Array(gw*gh);if(pick)pick.forEach(j=>m[j]=1);
   m=sep1(m,gw,gh,1,'max');m=sep1(sep1(m,gw,gh,2,'avg'),gw,gh,2,'avg');
@@ -1027,11 +1039,38 @@ function softMask(M,W,H,tight){ // the subject outline with a smooth edge; wide 
   for(let y=0;y<H;y++){const gy=Math.min(gh-1.001,Math.max(0,y/C-.5)),y0=gy|0,fy=gy-y0;for(let x=0;x<W;x++){const gx=Math.min(gw-1.001,Math.max(0,x/C-.5)),x0=gx|0,fx=gx-x0,i=y0*gw+x0;
     MS[y*W+x]=Math.max(M[y*W+x],Math.min(1,((g[i]*(1-fx)+g[i+1]*fx)*(1-fy)+(g[i+gw]*(1-fx)+g[i+gw+1]*fx)*fy)*1.3));}}
   softCache={src:M,m:MS,t:0};return MS;}
+let edgeCache=null;
+function edgeMask(M,W,H){ // the subject outline pulled slightly INSIDE the edge: background effects reach right up to the subject, so no bright rim is left around it
+  if(edgeCache&&edgeCache.src===M)return edgeCache.m;
+  const C=4,gw=Math.ceil(W/C),gh=Math.ceil(H/C);let g=new Float32Array(gw*gh);
+  for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2)g[((y/C)|0)*gw+((x/C)|0)]+=M[y*W+x]/4;
+  const r=Math.max(1,Math.round(W/600));g=sep1(g,gw,gh,r,'min');g=sep1(sep1(g,gw,gh,r,'avg'),gw,gh,r,'avg');
+  const E=new Float32Array(W*H);
+  for(let y=0;y<H;y++){const gy=Math.min(gh-1.001,Math.max(0,y/C-.5)),y0=gy|0,fy=gy-y0;for(let x=0;x<W;x++){const gx=Math.min(gw-1.001,Math.max(0,x/C-.5)),x0=gx|0,fx=gx-x0,i=y0*gw+x0;
+    const v=(g[i]*(1-fx)+g[i+1]*fx)*(1-fy)+(g[i+gw]*(1-fx)+g[i+gw+1]*fx)*fy;E[y*W+x]=Math.min(M[y*W+x],v);}}
+  edgeCache={src:M,m:E};return E;}
 function bgWeight(m,r,g,b,fm){ // 1 = surely background, 0 = subject. Partly-sure edges and skin tones are left alone
-  const precise=smart&&smartFor===base;let w=precise?1-Math.min(1,Math.max(0,(m-.72)/.28)):1-Math.min(1,Math.max(0,(m-.06)/.34));if(!precise)w*=w;
-  if(w>0&&m>(precise?.5:.02)){const Y=.299*r+.587*g+.114*b,cb=128-.1687*r-.3313*g+.5*b,cr=128+.5*r-.4187*g-.0813*b;if(Y>22&&cb>=74&&cb<=128&&cr>=134&&cr<=178&&r>b)w*=.15;}
+  let w=1-m;
+  if(w>0&&m>.5){const Y=.299*r+.587*g+.114*b,cb=128-.1687*r-.3313*g+.5*b,cr=128+.5*r-.4187*g-.0813*b;if(Y>22&&cb>=74&&cb<=128&&cr>=134&&cr<=178&&r>b)w*=.15;}
   if(fm)w*=1-Math.min(1,fm*1.5);
   return w;}
+let denoiseCache=null;
+function selfGuided(ch,W,H,r,eps){ // edge-preserving smoothing: flat areas get smooth, edges stay crisp
+  const m=boxBlur(ch,W,H,r),sq=new Float32Array(W*H);for(let i=0;i<W*H;i++)sq[i]=ch[i]*ch[i];const m2=boxBlur(sq,W,H,r),a=new Float32Array(W*H),b=new Float32Array(W*H);
+  for(let i=0;i<W*H;i++){const v=m2[i]-m[i]*m[i];a[i]=v/(v+eps);b[i]=m[i]-a[i]*m[i];}const ma=boxBlur(a,W,H,r),mb=boxBlur(b,W,H,r),o=new Float32Array(W*H);for(let i=0;i<W*H;i++)o[i]=ma[i]*ch[i]+mb[i];return o;}
+function denoised(src){
+  const amt=+$('noiseAmt').value/100,W=src.width,H=src.height,key=[src===base?'b':fillCache&&fillCache.key,amt,W,H].join();
+  if(denoiseCache&&denoiseCache.key===key)return denoiseCache.img;
+  const d=src.data,N=W*H,Y=new Float32Array(N),U=new Float32Array(N),V=new Float32Array(N);
+  for(let i=0;i<N;i++){const r=d[i*4]/255,g=d[i*4+1]/255,b=d[i*4+2]/255;Y[i]=.299*r+.587*g+.114*b;U[i]=b-Y[i];V[i]=r-Y[i];}
+  // brightness grain: gentle and edge-aware; color speckles: removed more strongly (they never carry real detail)
+  const Ys=selfGuided(Y,W,H,Math.max(1,Math.round(W/700)),.0004+.004*amt*amt),Us=boxBlur(U,W,H,Math.max(2,Math.round(W/250*amt))),Vs=boxBlur(V,W,H,Math.max(2,Math.round(W/250*amt)));
+  const out=new ImageData(W,H),o=out.data,k=Math.min(1,.35+amt);
+  for(let i=0;i<N;i++){const y=Y[i]+(Ys[i]-Y[i])*k,u=Us[i],v=Vs[i],r=y+v,b=y+u,g=(y-.299*r-.114*b)/.587;o[i*4]=r*255;o[i*4+1]=g*255;o[i*4+2]=b*255;o[i*4+3]=255;}
+  denoiseCache={key,img:out};return out;}
+const skinProb=(r,g,b)=>{const Y=.299*r+.587*g+.114*b,cb=128-.1687*r-.3313*g+.5*b,cr=128+.5*r-.4187*g-.0813*b;if(Y<25||r<=b)return 0;
+  const a=Math.min(1,Math.max(0,(cr-132)/8))*Math.min(1,Math.max(0,(180-cr)/8))*Math.min(1,Math.max(0,(cb-72)/8))*Math.min(1,Math.max(0,(130-cb)/8));return a;};
+let skinInfo=null;
 function draw(){cancelAnimationFrame(raf);raf=requestAnimationFrame(paint);}
 function grade(src,W,H,P){
   const out=new ImageData(new Uint8ClampedArray(src.data),W,H),d=out.data;let sL=0,sW=0,sn=0;
@@ -1108,7 +1147,7 @@ function paint(){
   if(!base)return;
   const cv=$('cv'),x=cv.getContext('2d'),W=cv.width,H=cv.height;
   if(showBefore){x.putImageData(base,0,0);return;}
-  const SRC=erasedBase();let P=params(),out=grade(SRC,W,H,P);
+  const SRC=fixOn.has('noise')?denoised(erasedBase()):erasedBase();let P=params(),out=grade(SRC,W,H,P);
   P.match=null;
   if(session&&$('sessOn').checked&&current&&current.name!==session.heroName){ // match this photo to the hero's finished brightness and warmth
     const e0=P.exp;out=matchTo(SRC,W,H,P,out);
@@ -1116,9 +1155,28 @@ function paint(){
   }
   lastOut={mean:out.mean,warm:out.warm};
   const on=id=>$(id).checked,o=out.data,N=W*H;
-  const M=(on('fxSpill')||on('fxFlare')||on('fxHaze')||on('fxGlow')||traceMode==='add'||traceMode==='erase'||on('fxReflect')||on('fxOrbs')||on('fxRays')||performance.now()<flashUntil||fixOn.has('face')||fixOn.has('busy')||on('fxPop')||shpUsed||on('fxBlur')||on('fxGlow')||on('fxOrbs')||on('fxHaze'))?subjectMask(W,H):null;
-  if(fixOn.has('face')||fixOn.has('busy')){const MSb=softMask(M,W,H),fa=fixOn.has('face'),bu=fixOn.has('busy'),FM=fa?faceMask(W,H,M):null;
-    if(fa)$('faceNote').textContent=faceFound?(facePt?'Using the face you clicked.':'Face found automatically. Turn on "Show my outline" to check, or click the face if it\'s wrong.'):'No face found. Click the face on the photo.';
+  const M=(fixOn.has('skin')||fixOn.has('smooth')||on('fxSpill')||on('fxFlare')||on('fxHaze')||on('fxGlow')||traceMode==='add'||traceMode==='erase'||on('fxReflect')||on('fxOrbs')||on('fxRays')||performance.now()<flashUntil||fixOn.has('face')||fixOn.has('busy')||on('fxPop')||shpUsed||on('fxBlur')||on('fxGlow')||on('fxOrbs')||on('fxHaze'))?subjectMask(W,H):null;
+  if(fixOn.has('skin')&&M){ // measure the subject's skin and bring it to a natural, healthy tone
+    let n=0,sh=0,ss=0,cx=0,cy=0;const P=new Float32Array(N);
+    for(let i=0,p=0;i<N;i++,p+=4){if(M[i]<.4)continue;const w=skinProb(o[p],o[p+1],o[p+2])*M[i];if(!w)continue;P[i]=w;
+      const r=o[p],g=o[p+1],b=o[p+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b),c=mx-mn;if(c<2)continue;let h=mx===r?((g-b)/c+6)%6:mx===g?(b-r)/c+2:(r-g)/c+4;h*=60;if(h>180)h-=360;
+      cx+=Math.cos(h*Math.PI/180)*w;cy+=Math.sin(h*Math.PI/180)*w;ss+=c/mx*w;n+=w;}
+    // also count grayish skin inside faces/subject, which skinProb can miss
+    if(n>200){const hue=Math.atan2(cy,cx)*180/Math.PI,sat=ss/n,dh=hue<18?Math.min(10,22-hue):hue>32?-Math.min(10,hue-27):0,sf=sat>.52?.45/sat:sat<.2?Math.min(1.6,.28/Math.max(sat,.05)):1;
+      skinInfo={hue:Math.round(hue),sat:Math.round(sat*100),dh:Math.round(dh),sf,tone:sat<.2?'gray / washed out':hue<18?'too red or pink':hue>32?'too yellow':sat>.52?'too orange':'already natural'};
+      if(dh||sf!==1)for(let i=0,p=0;i<N;i++,p+=4){const w=P[i];if(!w)continue;let r=o[p],g=o[p+1],b=o[p+2];const L=.2126*r+.7152*g+.0722*b,mx=Math.max(r,g,b),mn=Math.min(r,g,b),c=mx-mn;
+        let h=c?(mx===r?((g-b)/c+6)%6:mx===g?(b-r)/c+2:(r-g)/c+4)*60:25;h=(h+dh*w+360)%360;const nc=c*(1+(sf-1)*w),k=h/60,X=nc*(1-Math.abs(k%2-1));
+        let R=0,G=0,B=0;if(k<1){R=nc;G=X;}else if(k<2){R=X;G=nc;}else if(k<3){G=nc;B=X;}else if(k<4){G=X;B=nc;}else if(k<5){R=X;B=nc;}else{R=nc;B=X;}
+        const cl=.2126*R+.7152*G+.0722*B;o[p]=R+L-cl;o[p+1]=G+L-cl;o[p+2]=B+L-cl;}}
+    else skinInfo={tone:'not enough skin found'};
+  }
+  if(fixOn.has('smooth')&&M){ // soften skin texture and blemishes while keeping eyes, brows, lips and hair crisp
+    const amt=+$('smoothAmt').value/100,R=Math.max(3,Math.round(W/160)),ch=[0,1,2].map(c=>{const a=new Float32Array(N);for(let i=0;i<N;i++)a[i]=o[i*4+c]/255;return selfGuided(a,W,H,R,.0015+.004*amt);});
+    for(let i=0,p=0;i<N;i++,p+=4){if(M[i]<.3)continue;const w=skinProb(o[p],o[p+1],o[p+2])*Math.min(1,M[i]*1.4)*(.35+.6*amt);if(w<.02)continue;
+      for(let c=0;c<3;c++)o[p+c]+=(ch[c][i]*255-o[p+c])*w;}
+  }
+  if(fixOn.has('face')||fixOn.has('busy')){const EMb=edgeMask(M,W,H),fa=fixOn.has('face'),bu=fixOn.has('busy'),FM=fa?faceMask(W,H,M):null;
+    if(fa)$('faceNote').textContent=faceFound?(facePts.length?`Using the ${faceCount} face${faceCount>1?'s':''} you clicked.`:`Found ${faceCount} face${faceCount>1?'s':''} automatically. Turn on "Always show the outline" to check, or click faces yourself.`):'No face found. Click each face on the photo.';
     let fq=0;
     if(fa&&faceFound){ // measure the face against the rest of the subject and a natural portrait skin level, then lift only what's needed
       let fs=0,fw=0,ss=0,sw=0;for(let i=0,p=0;i<N;i+=3,p+=12){const l=(.2126*o[p]+.7152*o[p+1]+.0722*o[p+2])/255;if(FM[i]>.6){fs+=l;fw++;}else if(M[i]>.5){ss+=l;sw++;}}
@@ -1126,14 +1184,14 @@ function paint(){
       fq=Math.max(0,Math.min(.3,target/Math.max(fl,.05)-1))*(+$('faceAmt').value/50);faceLift=fq;
     }
     for(let i=0,p=0;i<N;i++,p+=4){const m=M[i],l=(.2126*o[p]+.7152*o[p+1]+.0722*o[p+2])/255;
-      let q=1;if(fq&&FM[i])q+=fq*FM[i]*Math.max(0,1-Math.max(0,l-.5)/.4);const bw=bu?bgWeight(MSb[i],o[p],o[p+1],o[p+2],FM?FM[i]:0):0;if(bu)q-=.13*bw;
+      let q=1;if(fq&&FM[i])q+=fq*FM[i]*Math.max(0,1-Math.max(0,l-.5)/.4);const bw=bu?bgWeight(EMb[i],o[p],o[p+1],o[p+2],FM?FM[i]:0):0;if(bu)q-=.13*bw;
       const ds=bu?1-.28*bw:1,L=l*255;
       for(let c=0;c<3;c++)o[p+c]=(L+(o[p+c]-L)*ds)*q;}}
   const popOn=on('fxPop');
   if(popOn||shpUsed){ // clear + sharp subject: fine 1px sharpening with a skin-safe threshold and halo limit, light clarity, quieter background
     const Lm=new Float32Array(N);for(let i=0,p=0;i<N;i++,p+=4)Lm[i]=.2126*o[p]+.7152*o[p+1]+.0722*o[p+2];
     const cb=blurData(out,W,H,Math.max(16,Math.round(W/45))).data,SMo=sharpMap(W,H),SM=SMo&&SMo.m,LF=SMo&&SMo.lf,amt=+$('sharpAmt').value/100;
-    const MSp=softMask(M,W,H);
+    const EMp=edgeMask(M,W,H);
     for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x,p=i*4,m=M[i],k=1-m;
       let dt=0;
       const mi=Math.min(1,Math.max(0,(m-.55)/.45)),sw=Math.max(SM?SM[i]:0,popOn?mi*amt:0); // sharpen only well inside the outline, so edges never get a bright halo
@@ -1149,7 +1207,7 @@ function paint(){
       const wht=Math.min(1,Math.max(0,(Lc-.62)/.2))*Math.min(1,Math.max(0,(.25-sc)/.12)),hp=Math.min(1,Math.max(0,(Lc-.7)/.22));
       if(dt>0)dt*=1-.85*Math.max(wht,hp);else dt*=1-.6*wht;
       let r=o[p]+dt,g=o[p+1]+dt,bb=o[p+2]+dt;
-      const bk=popOn?bgWeight(MSp[i],o[p],o[p+1],o[p+2],0):0,ds=popOn?1-.22*bk*(1-wht*.7):1,dk=popOn?1-.14*bk*(1-wht*.7)+.04*m*(1-hp):1,l=.2126*r+.7152*g+.0722*bb;
+      const bk=popOn?bgWeight(EMp[i],o[p],o[p+1],o[p+2],0):0,ds=popOn?1-.22*bk*(1-wht*.7):1,dk=popOn?1-.14*bk*(1-wht*.7)+.04*m*(1-hp):1,l=.2126*r+.7152*g+.0722*bb;
       o[p]=(l+(r-l)*ds)*dk;o[p+1]=(l+(g-l)*ds)*dk;o[p+2]=(l+(bb-l)*ds)*dk;}
   }
   const SMw=shpUsed?sharpMap(W,H):null,sparks=[];
@@ -1193,7 +1251,7 @@ function paint(){
   }
   // ===== light-based creative effects: everything grows out of the real light in the photo =====
   const fs=id=>on(id)?+$(id+'S').value/100:0;
-  let lightPt=null,HL=null,lightCol=[255,214,160];
+  let lightPt=null,HL=null,HS=null,lightCol=[255,214,160];
   if(on('fxSpill')||on('fxRays')||on('fxFlare')||on('fxHaze')||on('fxGlow')||on('fxOrbs')){
     // light sources are searched for in the background only: a white shirt or a bright face is never treated as the light
     const BG=i=>M?1-Math.min(1,M[i]*1.6):1;let tot=0;
@@ -1204,8 +1262,10 @@ function paint(){
     // highlight map: only the bright parts of the photo, in their own colors
     HL=new ImageData(W,H);const hd=HL.data,t0=Math.min(th,235)*.82;
     for(let p=0;p<N*4;p+=4){const L=.2126*o[p]+.7152*o[p+1]+.0722*o[p+2];let k=Math.max(0,(L-t0)/(255-t0));k*=k*BG(p>>2);hd[p]=o[p]*k;hd[p+1]=o[p+1]*k;hd[p+2]=o[p+2]*k;hd[p+3]=255;}
+    // source map: same highlights, but bright surfaces low in the frame (a road, sidewalk, sand, a white floor) count far less than sky, sun and light through trees
+    HS=new ImageData(W,H);{const sd=HS.data;for(let y=0;y<H;y++){const pr=Math.max(0,Math.min(1,1.25-2.1*y/H));for(let x=0;x<W;x++){const p=(y*W+x)*4;sd[p]=hd[p]*pr;sd[p+1]=hd[p+1]*pr;sd[p+2]=hd[p+2]*pr;sd[p+3]=255;}}}
     { // the main light is where the most brightness is concentrated, not the average of every sparkle
-      const bb=blurData(HL,W,H,Math.max(16,Math.round(W/30))).data;let bm=-1,bi=0;for(let i=0;i<N;i+=2){const v=bb[i*4+1];if(v>bm){bm=v;bi=i;}}
+      const bb=blurData(HS,W,H,Math.max(16,Math.round(W/30))).data;let bm=-1,bi=0;for(let i=0;i<N;i+=2){const v=bb[i*4+1];if(v>bm){bm=v;bi=i;}}
       if(bm>0)lightPt=[bi%W,(bi/W)|0];}
     if(!userLight)$('lightNote').textContent=th>150?'Found automatically in the background (the subject is never used as the light).':'No strong light in the background. Click to place the light where it should come from.';
     if(userLight)lightPt=[userLight.x*W,userLight.y*H];
@@ -1218,11 +1278,11 @@ function paint(){
     for(let i=0,p=0;i<N;i++,p+=4){const a=s1*(1-MS[i]*.45);scr(p,b1[p]*.7+b2[p]*.8,b1[p+1]*.7+b2[p+1]*.8,b1[p+2]*.7+b2[p+2]*.8,a);}
   }
   if(on('fxSpill')&&lightPt){ // the bright opening's own light pours outward, warmer as it travels
-    const s1=fs('fxSpill'),b1=blurData(HL,W,H,Math.max(16,Math.round(W/12))).data,b2=blurData(HL,W,H,Math.max(8,Math.round(W/40))).data;
+    const s1=fs('fxSpill'),b1=blurData(HS,W,H,Math.max(16,Math.round(W/12))).data,b2=blurData(HS,W,H,Math.max(8,Math.round(W/40))).data;
     for(let i=0,p=0;i<N;i++,p+=4){const v=Math.min(255,b1[p+1]*3.2+b2[p+1]*1.2);scr(p,v*lightCol[0]/255,v*lightCol[1]/255*.9,v*lightCol[2]/255*.7,s1*.9);}
   }
   if(on('fxRays')&&lightPt){ // rays: light streams from bright areas toward the viewer and is blocked by darker objects (trees, people)
-    const s1=fs('fxRays'),Q=4,qw=Math.ceil(W/Q),qh=Math.ceil(H/Q),sm=new Float32Array(qw*qh),hd=HL.data;
+    const s1=fs('fxRays'),Q=4,qw=Math.ceil(W/Q),qh=Math.ceil(H/Q),sm=new Float32Array(qw*qh),hd=HS.data;
     for(let y=0;y<qh;y++)for(let x=0;x<qw;x++){const p=(Math.min(H-1,y*Q)*W+Math.min(W-1,x*Q))*4;sm[y*qw+x]=(.2126*hd[p]+.7152*hd[p+1]+.0722*hd[p+2])/255;}
     const ray=new Float32Array(qw*qh),lx=lightPt[0]/Q,ly=lightPt[1]/Q,S=40;
     for(let y=0;y<qh;y++)for(let x=0;x<qw;x++){let acc=0,w=1,px=x,py=y;const dx=(lx-x)/S*.9,dy=(ly-y)/S*.9;
@@ -1357,7 +1417,24 @@ function recipe(P){
       'Switch the dropdown to Neutrals and use about half those numbers if light gray areas of the shirt are still tinted.',
       'Also good: on your Split Toning layer, click the gear icon in the Layers panel (Blend Options). Drag the right end of the Source Layer Ranges line down, so the look stops tinting the brightest tones.'],
       'The shirt reads clean white again, while the rest of the photo keeps the look.');}
-  if(fixOn.has('skin'))st('Fix: skin color',ADJ('HSL'),[
+  const merged='Press Ctrl+Alt+Shift+E (Cmd+Option+Shift+E on Mac), or use Layer ▸ Merge Visible, to make one new layer on top that includes every edit so far.';
+  if(fixOn.has('noise'))st('Fix: grainy or noisy photo',p.raw?'Best for RAW: in the Develop studio, open the Details panel.':'Layer ▸ New Live Filter Layer ▸ Noise ▸ Denoise.',[
+    ...(p.raw?[`Noise Reduction: Luminance about ${Math.round(15+35*(+$('noiseAmt').value/100))}%, Colour about ${Math.round(25+40*(+$('noiseAmt').value/100))}%. Then click Develop.`]:[`Luminance about ${Math.round(15+35*(+$('noiseAmt').value/100))}% and Colour about ${Math.round(25+40*(+$('noiseAmt').value/100))}%. Leave Luminance Details around 50% so edges stay sharp.`]),
+    'Do this first, before sharpening, so you don\'t sharpen the grain.',
+    'Zoom to 100% on a smooth area like sky, skin or a wall, and stop as soon as the speckles calm down. Too much makes skin look plastic.'],'Smooth, clean tones with no colored speckles, while eyelashes and hair still look sharp.');
+  if(fixOn.has('skin')){const sk=skinInfo||{};const dh=sk.dh||0,sf=sk.sf||1;
+    st('Fix: skin color',ADJ('HSL'),[
+    sk.hue!=null?`Measured skin: hue ${sk.hue}°, saturation ${sk.sat}%, which reads as ${sk.tone}.`:'Select the skin first if needed.',
+    'Click the Reds circle, then drag its range on the color wheel toward orange so it covers skin (or use the picker on a cheek).',
+    `Set hue ${dh>=0?'+':'−'}${Math.abs(dh)}° and saturation ${sf>=1?'+':'−'}${Math.abs(Math.round((sf-1)*100))}%.`,
+    'If it also changes red clothing or lips too much: load your subject selection first, then make the HSL layer, or paint black on its mask over those areas.',
+    'Gray skin from a teal or cool look: also lower the shadow saturation on your Split Toning layer.'],'Skin looks warm and healthy, not orange, pink or gray.');}
+  if(fixOn.has('smooth'))st('Fix: smooth skin',merged,[
+    `Filters ▸ Blur ▸ Bilateral Blur on the merged layer: Radius about ${Math.round(6+10*(+$('smoothAmt').value/100))} px, Tolerance 20–30%. Bilateral Blur smooths skin but keeps edges.`,
+    'Click Mask Layer, press Ctrl/Cmd+I to make the mask black, then press B and paint white at 50% opacity over skin only: cheeks, forehead, chin, neck. Skip the eyes, brows, lips, nostrils and hairline.',
+    `Lower the layer opacity to about ${Math.round(30+40*(+$('smoothAmt').value/100))}%. Real skin texture should still show at 100% zoom.`,
+    'For a stray blemish, use the Healing Brush (J) and Alt/Option+click clean skin nearby before smoothing.'],'Soft, even skin that still looks real, with pores visible up close and crisp eyes and lashes.');
+  if(false)st('Fix: skin color',ADJ('HSL'),[
     'If skin looks orange: choose Oranges, saturation −10 to −15%.',
     'If skin looks red or pink: choose Reds, hue +5° (toward yellow), saturation −10%.',
     'If skin looks gray or greenish (common with teal looks): select the face, neck, arms and hands with the Selection Brush (W). Then click each look layer\'s mask (Split Toning, the HSL for greens) and use Edit ▸ Fill with black. Lower that layer\'s opacity slightly if the edge shows.'],
@@ -1369,7 +1446,7 @@ function recipe(P){
     ...(p.raw?['In Develop, drag Highlights to −60% or lower, then click Develop.']:['Highlights: −40 to −60%.']),
     `${ADJ('Curves')}. Drag the top-right end point straight down to about 95%, so pure white becomes a soft white with detail.`],
     'You can see folds in the white shirt and texture in clouds again.');
-  if(fixOn.has('face'))st('Fix: face is too dark','Press W for the Selection Brush and paint over the face (and neck).',[
+  if(fixOn.has('face'))st('Fix: face is too dark','Press W for the Selection Brush and paint over each face (and neck). Hold Shift to add the next face to the same selection.',[
     'Click Refine, set Feather to 10–15 px so the edge blends, then Apply.',
     `${ADJ('Curves')}. Drag the middle of the line up about ${Math.max(2,Math.round(faceLift*45))}%. This amount is measured from how much darker the face is than it should be. Rename it "Face lift".`,
     'If it looks pasted on, lower the layer opacity to 60–80%.'],'The face is the brightest skin in the frame and draws the eye first.');
@@ -1442,7 +1519,6 @@ function recipe(P){
     L.push('Zoom to 100% and toggle each layer\'s eye icon. The wow should make people look, not make them notice editing. If it does, lower the layer opacities.');
     st(`Wow feature: ${n}`,first,L,see);});
   if(P.vig>.05)st('Add a vignette','Layer ▸ New Live Filter Layer ▸ Colours ▸ Vignette.',[`Exposure about −${(P.vig*1.6).toFixed(1)}, Hardness low (soft), Scale so the darkening starts just outside your subject.`],'The edges get quietly darker and pull the eye toward the subject.');
-  const merged='Press Ctrl+Alt+Shift+E (Cmd+Option+Shift+E on Mac), or use Layer ▸ Merge Visible, to make one new layer on top that includes every edit so far.';
   if(on('fxBlur'))st('Creative: background blur (bokeh)',merged,[
     'Load the subject selection and invert it (as above). With the merged layer selected, click the Mask Layer button at the bottom of the Layers panel. Now that layer only covers the background.',
     `Select the merged layer\'s photo thumbnail (not the mask). Layer ▸ New Live Filter Layer ▸ Blur ▸ Lens Blur, radius about ${Math.round(4+(+$('blurAmt').value)*.35)} px. Start low, because real lenses blur gently.`,
@@ -1553,7 +1629,7 @@ function applySession(){
   if(session.sel)SELS.forEach(id=>{if(id in session.sel)$(id).value=session.sel[id];});
   mix={...session.mix};vibe=session.vibe;fixOn.clear();session.fixes.forEach(f=>fixOn.add(f));
   $('fixes').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',fixOn.has(b.dataset.fix)));
-  $('faceBox').style.display=fixOn.has('face')?'block':'none';
+  $('faceBox').style.display=fixOn.has('face')?'block':'none';$('noiseBox').style.display=fixOn.has('noise')?'block':'none';$('smoothBox').style.display=fixOn.has('smooth')?'block':'none';
   renderMix();
 }
 $('sessSave').addEventListener('click',()=>{
@@ -1631,7 +1707,7 @@ function dab(pt){
     const x=$('cv').getContext('2d');x.save();x.globalAlpha=.3;x.fillStyle=traceMode==='refine'?'#5ad1ff':traceMode==='add'?'#7fd1ad':traceMode==='sharp'?'#f2c14e':traceMode==='obj'?'#ff4fd8':'#f08f9a';x.beginPath();x.arc(q.x*W,q.y*H,rad*.8,0,7);x.fill();x.restore();}
   last=pt;if(objMode)objVer++;else if(traceMode==='refine'){refUsed=true;}else if(!sharpMode)userUsed=true;
 }
-$('cv').addEventListener('pointerdown',e=>{if(!base)return;if(traceMode==='light'){userLight=cvp(e);traceMode=null;document.querySelectorAll('[data-trace]').forEach(x=>x.setAttribute('aria-pressed','false'));$('lightNote').textContent='Placed by you.';draw();return;}if(traceMode==='face'){facePt=cvp(e);traceMode=null;$('faceClick').setAttribute('aria-pressed','false');$('cv').style.cursor='crosshair';draw();return;}if(!traceMode||traceMode==='cutpart'){if(smartBusy){$('smartNote').textContent='Still finding your subject. One moment, then click to add anything it missed.';return;}const pt=cvp(e),add=traceMode!=='cutpart'&&!e.altKey;
+$('cv').addEventListener('pointerdown',e=>{if(!base)return;if(traceMode==='light'){userLight=cvp(e);traceMode=null;document.querySelectorAll('[data-trace]').forEach(x=>x.setAttribute('aria-pressed','false'));$('lightNote').textContent='Placed by you.';draw();return;}if(traceMode==='face'){facePts=facePts.concat([cvp(e)]);faceCache=null;draw();schedSnap();return;}if(!traceMode||traceMode==='cutpart'){if(smartBusy){$('smartNote').textContent='Still finding your subject. One moment, then click to add anything it missed.';return;}const pt=cvp(e),add=traceMode!=='cutpart'&&!e.altKey;
   const pm=growRegion(pt,+$('sens').value);parts.push({add,m:pm,pt});partVer++;if(add)focus=pt;
   { // a click also overrides earlier brush strokes in that area: adding clears erasing there, removing clears painting there
     const G=gridFor(),cv2=add?eraC:addC;if(cv2){const W2=cv2.width,H2=cv2.height,cx2=cv2.getContext('2d'),im=cx2.getImageData(0,0,W2,H2);let ch=false;
@@ -1660,13 +1736,13 @@ const cloneC=c=>{if(!c)return null;const n=document.createElement('canvas');n.wi
 function snap(){
   const inputs={};document.querySelectorAll('#studio input[id],#studio select[id]').forEach(e=>{if(e.type==='file')return;inputs[e.id]=/checkbox|radio/.test(e.type)?e.checked:e.value;});
   const prev=hist[hist.length-1],same=prev&&prev.cvVer===cvVer;
-  return{inputs,vibe,mix:{...mix},fixes:[...fixOn],userLight,facePt,focus:{...focus},parts:parts.slice(),userUsed,refUsed,cvVer,
+  return{inputs,vibe,mix:{...mix},fixes:[...fixOn],userLight,facePts:facePts.slice(),focus:{...focus},parts:parts.slice(),userUsed,refUsed,cvVer,
     add:same?prev.add:cloneC(addC),era:same?prev.era:cloneC(eraC),ref:same?prev.ref:cloneC(refC),
     elems:same?prev.elems:Object.fromEntries(Object.entries(elems).map(([k,v])=>[k,{amt:v.amt,c:cloneC(v.c)}])),
     elemAmts:Object.fromEntries(Object.entries(elems).map(([k,v])=>[k,v.amt])),
     objs:same?prev.objs:objs.map(o=>({name:o.name,c:cloneC(o.c)}))};
 }
-const sig=h=>JSON.stringify([h.inputs,h.vibe,h.mix,h.fixes,h.userLight,h.facePt,h.parts.length,h.cvVer,h.elemAmts]);
+const sig=h=>JSON.stringify([h.inputs,h.vibe,h.mix,h.fixes,h.userLight,h.facePts,h.parts.length,h.cvVer,h.elemAmts]);
 function pushSnap(){if(restoring||!base)return;const n=snap();if(hist.length&&sig(hist[hist.length-1])===sig(n))return;markDirty(current);hist.push(n);if(hist.length>40)hist.shift();redoS=[];undoBtns();}
 function schedSnap(){clearTimeout(snapT);snapT=setTimeout(pushSnap,350);}
 function undoBtns(){$('undo').disabled=hist.length<2;$('redo').disabled=!redoS.length;}
@@ -1674,8 +1750,8 @@ function restore(h){
   restoring=true;
   Object.entries(h.inputs).forEach(([id,v])=>{const e=$(id);if(!e)return;if(/checkbox|radio/.test(e.type))e.checked=v;else e.value=v;const l=$(id+'v');if(l)l.textContent=v+(id==='amt'?'%':'');});
   vibe=h.vibe;mix={...h.mix};fixOn.clear();h.fixes.forEach(f=>fixOn.add(f));
-  $('fixes').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',fixOn.has(b.dataset.fix)));$('faceBox').style.display=fixOn.has('face')?'block':'none';
-  userLight=h.userLight;facePt=h.facePt;focus={...h.focus};parts=h.parts.slice();userUsed=h.userUsed;refUsed=h.refUsed;
+  $('fixes').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',fixOn.has(b.dataset.fix)));$('faceBox').style.display=fixOn.has('face')?'block':'none';$('noiseBox').style.display=fixOn.has('noise')?'block':'none';$('smoothBox').style.display=fixOn.has('smooth')?'block':'none';
+  userLight=h.userLight;facePts=(h.facePts||[]).slice();focus={...h.focus};parts=h.parts.slice();userUsed=h.userUsed;refUsed=h.refUsed;
   const put=(dst,src)=>{const x=dst.getContext('2d');x.globalCompositeOperation='source-over';x.clearRect(0,0,dst.width,dst.height);if(src)x.drawImage(src,0,0);};
   put(addC,h.add);put(eraC,h.era);put(refC,h.ref);
   elems={};Object.entries(h.elems).forEach(([k,v])=>{const c=cloneC(v.c);elems[k]={amt:h.elemAmts[k]??v.amt,c};});
@@ -1748,7 +1824,7 @@ $('objList').addEventListener('click',e=>{const s1=e.target.dataset.osel,d1=e.ta
 $('elemList').addEventListener('input',e=>{const n=e.target.dataset.amt;if(n&&elems[n]){elems[n].amt=+e.target.value;draw();}});
 $('elemList').addEventListener('click',e=>{const n=e.target.dataset.del;if(n){delete elems[n];renderElems();userVer++;draw();}});
 $('traceClear').addEventListener('click',()=>{if(base){resetTrace($('cv').width,$('cv').height);draw();}});
-['fxOrbsS','fxFlareS','fxGlowS','fxHazeS','fxGrainS','fxSpillS','fxRaysS','reflOp','reflLen','faceAmt','waterline','maskSize','onlyTrace','blurAmt','feather','ground','sharpAmt'].forEach(id=>$(id).addEventListener('input',()=>{const l=$(id+'v');if(l)l.textContent=$(id).value;draw();}));
+['fxOrbsS','fxFlareS','fxGlowS','fxHazeS','fxGrainS','fxSpillS','fxRaysS','noiseAmt','smoothAmt','reflOp','reflLen','faceAmt','waterline','maskSize','onlyTrace','blurAmt','feather','ground','sharpAmt'].forEach(id=>$(id).addEventListener('input',()=>{const l=$(id+'v');if(l)l.textContent=$(id).value;draw();}));
 }
 </script>
 <script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
