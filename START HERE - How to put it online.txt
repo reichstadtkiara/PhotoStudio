@@ -1,0 +1,67 @@
+THE PHOTO STUDIO - YOUR OWN WEBSITE
+===================================
+
+This folder is the whole website. It doesn't need Claude, an account, or
+a server of your own. Your photos never leave your device: they are
+looked at by your own browser, and nothing is uploaded anywhere.
+
+Keep every file and folder together (index.html, the "ort", "models"
+and "icons" folders, manifest.webmanifest and sw.js).
+
+
+STEP 1 - PUT IT ONLINE (free, pick ONE option)
+----------------------------------------------
+
+Option A: GitHub Pages (free forever, your own web address)
+  1. Make a free account at github.com.
+  2. Click the "+" at the top right, then "New repository".
+     Name it photo-studio, leave it Public, and click "Create repository".
+  3. On the next page, click "uploading an existing file".
+  4. Unzip this folder on your computer. Open it, select EVERYTHING
+     inside it (all files and the three folders), and drag it onto the
+     GitHub page. Wait for the uploads to finish, then click
+     "Commit changes".
+  5. Go to the repository's Settings, then "Pages" in the left menu.
+     Under "Branch", choose "main" and "/ (root)", then click Save.
+  6. Wait 1-2 minutes and refresh that page. Your web address appears
+     at the top, like:  https://YOURNAME.github.io/photo-studio/
+     Bookmark it.
+
+  Public repository means people could see the app's code. They can
+  NOT see your photos or your saved sessions, which only ever live on
+  your own device.
+
+Option B: Netlify Drop (fastest, about 2 minutes)
+  1. Go to app.netlify.com/drop and make a free account.
+  2. Drag this whole unzipped folder onto the page.
+  3. You get a web address right away. In "Site configuration" you can
+     change its name, for example the-photo-studio.netlify.app
+
+
+STEP 2 - INSTALL IT LIKE AN APP (optional)
+------------------------------------------
+Open your new web address, then:
+  - Chrome or Edge on a computer: click the install icon at the right
+    end of the address bar (a small screen with an arrow).
+  - iPhone or iPad (Safari): tap Share, then "Add to Home Screen".
+  - Android (Chrome): tap the three dots, then "Install app".
+It gets its own icon and window. After the first visit it also works
+without internet.
+
+
+HOW SAVING WORKS
+----------------
+  - Sessions save automatically on the device and browser you use.
+  - Coming back later: choose the session at the top, then drop the
+    same photos (or the whole folder) in again. Stars, picks, edits,
+    outlines and session looks reconnect by file name.
+  - Clearing your browser's site data erases saved sessions, so use
+    "Back up all sessions" now and then. To move to another computer,
+    back up on one, then "Restore a backup" on the other.
+
+
+UPDATING LATER
+--------------
+If you get a newer version of these files, upload them the same way
+(GitHub: "Add file" > "Upload files", which replaces the old ones).
+Your saved sessions are not affected.
