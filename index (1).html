@@ -1,0 +1,1831 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Photo Studio</title>
+<meta name="claude:search" content="The Photo Studio: a photo culling and editing-recipe tool that runs in the browser. Drop in a batch of photos; it groups near-duplicate shots, scores each frame for focus, exposure and composition, and builds a shortlist of the best frame from each group. Pick a look such as dark and moody or warm and vibrant to get a live preview and step-by-step Affinity editing recipe, with optional creative effects like background blur, bokeh orbs, glow and grain. Like a contact sheet plus a photo-culling app.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#363757">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@500;700&family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef4f6,#1b1b2b);--panel:light-dark(#ffffff,#292941);--line:light-dark(#cfdde3,#3d3f60);--ink:light-dark(#1b1b2b,#eef2f7);--mute:light-dark(#5a5d78,#aeb2cf);--plum:light-dark(#7b435b,#d5b3c1);--honey:#5cb2c0;--band:#363757;--good:light-dark(#2f7a5c,#7fd1ad);--warn:light-dark(#a0522d,#f0a27c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Poppins,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Comfortaa,Poppins,sans-serif;line-height:1.1;margin:0}
+button,select,input{font:inherit}
+button{min-height:44px;padding:8px 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--honey);outline-offset:2px}
+button.main{background:var(--plum);color:light-dark(#fff,#1b1b2b);border-color:transparent;font-weight:600}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--band);color:#f4f2fb;padding:28px 0 22px}
+header h1{font-size:clamp(32px,5vw,48px)}
+header p{margin:8px 0 0;max-width:68ch;color:#cfd2ec}
+.steps{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.steps span{background:#ffffff1f;border-radius:99px;padding:4px 14px;font-size:14px}
+.steps b{color:var(--honey)}
+</style>
+<header>
+  <div class="wrap">
+    <h1>The Photo Studio</h1>
+    <p>Drop in a session. Near-duplicate frames get grouped, every frame is checked against photography rules (focus, exposure, separation, rule of thirds, level horizon, headroom, balance), and the tool chooses its top picks for you. Then pick a look and get a recipe for Affinity built for that exact photo.</p>
+    <div class="steps"><span><b>1</b> Drop a batch</span><span><b>2</b> Review the shortlist</span><span><b>3</b> Pick a look and edit</span></div>
+  </div>
+</header>
+
+<style>
+#drop{margin:24px 0;border:2px dashed var(--plum);border-radius:18px;background:var(--panel);padding:36px 20px;text-align:center;display:grid;gap:12px;justify-items:center}
+#drop.over{background:light-dark(#e6f4f6,#2d3050)}
+#drop h2{font-size:26px}
+#drop p{margin:0;color:var(--mute);max-width:62ch}
+.film{display:flex;gap:6px;justify-content:center}
+.film i{width:46px;height:34px;border-radius:5px;background:linear-gradient(135deg,#7b435b,#d5b3c1);opacity:.85}
+.film i:nth-child(2){background:linear-gradient(135deg,#275e67,#aed9e0)}
+.film i:nth-child(3){background:linear-gradient(135deg,#363757,#9fa0c3);outline:3px solid var(--honey);outline-offset:2px}
+.film i:nth-child(4){background:linear-gradient(135deg,#8b687f,#ccbbc7)}
+.film i:nth-child(5){background:linear-gradient(135deg,#17e2b9,#bcf8ec)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center}
+#bar{width:min(520px,100%);height:12px;border-radius:99px;background:var(--line);overflow:hidden;display:none}
+#bar div{height:100%;width:0;background:linear-gradient(90deg,var(--plum),var(--honey))}
+#status{font-size:14px;color:var(--mute);min-height:1.5em}
+.note{font-size:13px;color:var(--mute)}
+</style>
+<main class="wrap">
+<section class="projbar" aria-label="Sessions">
+  <label class="ctl" style="color:var(--ink)"><b>Session</b> <select id="projSel" aria-label="Choose a session"></select></label>
+  <button type="button" id="projNew">+ New session</button>
+  <button type="button" id="projRename">Rename</button>
+  <button type="button" id="projDel">Delete</button>
+  <button type="button" id="projBackup">Back up all sessions</button>
+  <label class="filebtn">Restore a backup<input id="projRestore" type="file" accept=".json,application/json" style="position:absolute;opacity:0;width:1px;height:1px"></label>
+  <span class="note" id="saveNote">Your work saves automatically on this device.</span>
+  <div id="projName" style="display:none;width:100%"><input id="projNameIn" type="text" maxlength="60" placeholder="Session name, like Kaylee seniors or Homecoming game" style="min-height:44px;width:min(420px,100%);border-radius:10px;border:1px solid var(--line);padding:0 10px;background:var(--panel);color:var(--ink)"> <button type="button" id="projNameOk" class="main">Save name</button> <button type="button" id="projNameX">Cancel</button></div>
+  <div id="missing" class="note" style="width:100%"></div>
+</section>
+<section id="drop" aria-label="Add photos">
+  <div class="film" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+  <h2>Drop photos here</h2>
+  <p>JPEG, PNG and WebP work fully. For RAW files (CR2, CR3, NEF, ARW, DNG, RAF, ORF, RW2) the tool reads the preview your camera stores inside the file, so do the real edit on the RAW in Affinity. Add batches one after another and they all join the same session.</p>
+  <div class="row">
+    <label class="main" style="display:inline-flex;align-items:center;min-height:44px;padding:8px 18px;border-radius:10px;background:var(--plum);color:light-dark(#fff,#1b1b2b);font-weight:600;cursor:pointer">Choose photos
+      <input id="files" type="file" multiple accept="image/*,.cr2,.cr3,.nef,.arw,.dng,.raf,.orf,.rw2,.nrw,.pef,.srw" style="position:absolute;opacity:0;width:1px;height:1px">
+    </label>
+    <button id="clear" type="button">Unload photos</button>
+  </div>
+  <div id="bar"><div></div></div>
+  <div id="status" role="status"></div>
+  <p class="note">Everything happens on your computer. Photos are never uploaded, and the tool never changes your original files.<br>Adding more photos keeps everything you have done. Your stars, picks and edits save automatically on this device. If you close the page, just choose the session again and drop the same photos back in, and everything reconnects.</p>
+</section>
+
+<style>
+#results{display:none}
+.tools{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin:8px 0 16px}
+.tabs{display:flex;gap:6px}
+.tabs button[aria-pressed=true]{background:var(--plum);color:light-dark(#fff,#1b1b2b);border-color:transparent}
+.ctl{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--mute)}
+.ctl input[type=range]{width:140px;accent-color:var(--plum)}
+.summary{display:flex;flex-wrap:wrap;gap:24px;margin:20px 0 8px}
+.summary div{font-size:14px;color:var(--mute)}
+.summary b{display:block;font:700 34px/1 Comfortaa,sans-serif;color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+.card .pic{position:relative;aspect-ratio:3/2;background:#111;cursor:pointer;border:0;padding:0;border-radius:0;min-height:0}
+.card img{width:100%;height:100%;object-fit:contain;display:block}
+.score{position:absolute;top:8px;left:8px;background:#000000b3;color:#fff;border-radius:99px;padding:2px 10px;font-size:13px;font-weight:600}
+.v-Keep{background:#0f7f6a}.v-Maybe{background:#6a5f99}.v-Cut{background:#8a4b66}
+.rules summary{font-size:13px;min-height:32px;color:var(--plum)}
+.rules ul{list-style:none;padding:0;margin:4px 0 0;display:grid;gap:6px}
+.rules li{font-size:12.5px;line-height:1.4;color:var(--mute)}
+.rules b{display:block;color:var(--ink)}
+.r-good b{color:var(--good)}.r-bad b{color:light-dark(#8f2f3a,#f08f9a)}.r-ok b{color:var(--warn)}
+.star{position:absolute;top:6px;right:6px;min-height:36px;width:36px;padding:0;border-radius:50%;background:#000000b3;color:#fff;border:0;font-size:18px}
+.star[aria-pressed=true]{background:var(--honey);color:#1b1b2b}
+.card .info{padding:10px 12px;font-size:13px;display:grid;gap:2px}
+.card .name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card .why{color:var(--mute)}
+.card .open{margin:0 12px 12px;min-height:38px;font-size:14px}
+.group{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px}
+.group h3{font-size:16px;margin-bottom:8px}
+.strip{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px}
+.strip button{flex:none;padding:0;min-height:0;width:120px;border-radius:8px;overflow:hidden;position:relative;border:3px solid transparent;background:#111}
+.strip button.best{border-color:var(--honey)}
+.strip img{width:100%;height:80px;object-fit:cover;display:block}
+.strip span{position:absolute;bottom:4px;left:4px;background:#000000b3;color:#fff;font-size:12px;border-radius:6px;padding:0 6px}
+#copyOut{width:100%;min-height:90px;margin-top:10px;display:none;font:13px/1.4 monospace}
+</style>
+<section id="results" aria-label="Results">
+  <div class="summary" id="summary"></div>
+  <div class="tools">
+    <div class="tabs" role="group" aria-label="View">
+      <button type="button" data-tab="keep" aria-pressed="true">Top picks</button>
+      <button type="button" data-tab="maybe" aria-pressed="false">Maybes</button>
+      <button type="button" data-tab="cut" aria-pressed="false">Cuts</button>
+      <button type="button" data-tab="groups" aria-pressed="false">All groups</button>
+    </div>
+    <label class="ctl">Max top picks <input id="topN" type="range" min="5" max="100" value="30"> <span id="topNv">30</span></label>
+    <label class="ctl">Grouping
+      <select id="strict"><option value="9">Strict (only near-identical)</option><option value="15" selected>Normal</option><option value="22">Loose (same setup)</option></select>
+    </label>
+    <label class="ctl"><input id="onlyStars" type="checkbox"> Only my stars</label>
+    <button type="button" id="copyPicks">Copy file names</button>
+  </div>
+  <p class="note" id="viewHint">The best frame from each group, highest score first. Star the ones you love. Click a photo to open it in the look studio.</p>
+  <div id="view"></div>
+  <textarea id="copyOut" readonly aria-label="File names to copy"></textarea>
+</section>
+
+<style>
+#studio{display:none;margin:36px 0 60px}
+#studio h2{font-size:clamp(28px,4vw,40px);margin-bottom:6px}
+.studio{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:900px){.studio{grid-template-columns:minmax(0,1fr)}}
+.stage{background:#141215;border-radius:16px;padding:12px;position:relative}
+#cv{display:block;margin:0 auto;width:auto;height:auto;max-width:100%;max-height:calc(100vh - 120px);border-radius:8px;cursor:crosshair;touch-action:none}
+.zoom{display:inline-flex;gap:4px}.dl{display:inline-flex;gap:4px;flex-wrap:wrap}.zoom button[aria-pressed=true]{background:var(--honey);color:#1b1b2b;border-color:transparent}
+#scroller{position:relative;overflow:auto;max-height:calc(100vh - 120px);border-radius:8px}
+#scroller.z #cv{max-width:none;max-height:none}
+#bcur{position:absolute;pointer-events:none;border:1.5px solid #fff;box-shadow:0 0 0 1px #0008;border-radius:50%;display:none;transform:translate(-50%,-50%)}
+@media(max-width:900px){#scroller{max-height:42vh}}
+.pin{position:sticky;top:8px;align-self:start;z-index:2}
+.pin .note{margin:6px 0 0}
+@media(max-width:900px){.pin{top:0;background:var(--bg);padding-bottom:6px}#cv{max-height:42vh}.stage{padding:8px}.stagebar{margin-top:6px}.pin>.note{display:none}}
+.stagebar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center;color:#cfc4cb;font-size:13px}
+.stagebar button{background:#2a272c;color:#f2eaef;border-color:#3d3940}
+.vibes{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.vibes button{border-radius:99px;font-size:14px;min-height:40px}
+.vibes button[aria-pressed=true]{background:var(--plum);color:light-dark(#fff,#1b1b2b);border-color:transparent}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
+.panel h3{font-size:18px;margin:0 0 8px}
+.stp{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;padding:14px 0;border-top:1px solid var(--line)}
+.stp h4{margin:0 0 4px;font:600 17px/1.3 Poppins,sans-serif;color:var(--plum)}
+.stp .where{margin:0;font-size:14px;background:var(--bg);border-radius:8px;padding:6px 10px}
+.stp .see{margin:6px 0 0;font-size:14px;color:var(--mute)}
+.done input{width:22px;height:22px;accent-color:var(--plum);margin-top:2px}
+.recipe ol{padding-left:22px;margin:8px 0}
+.recipe li{margin-bottom:10px}
+.recipe li b{color:var(--plum)}
+.recipe ul{padding-left:18px;margin:4px 0;font-size:14px}
+.read{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:8px 0 4px}
+.read div{background:var(--bg);border-radius:10px;padding:8px 10px;font-size:12px;color:var(--mute)}
+.read b{display:block;font-size:17px;color:var(--ink)}
+.subj{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:10px 0}.subj h4{margin:0 0 4px;font:600 15px Poppins,sans-serif}.trace{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.trace button{font-size:14px}.trace button[aria-pressed=true]{background:var(--plum);color:light-dark(#fff,#1b1b2b);border-color:transparent}
+.clicksel{background:light-dark(#e6f4f6,#2d3050);border-radius:10px;padding:8px 10px;margin:6px 0 10px;font-size:14px;display:grid;gap:4px}
+.lightrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--bg);border-radius:10px;padding:8px 10px;font-size:14px}
+.big2 button{flex:1 1 45%;font-weight:600;min-height:48px}.big2 button[aria-pressed=true]{background:var(--plum);color:light-dark(#fff,#1b1b2b);border-color:transparent}
+.more summary{font-size:14px;color:var(--plum);min-height:36px}
+.projbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:20px 0 0}
+.projbar select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 8px;max-width:260px}
+.filebtn{position:relative;display:inline-flex;align-items:center;min-height:44px;padding:8px 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-size:15px}
+#missing img{height:44px;border-radius:5px;margin:2px;vertical-align:middle}
+.pop{display:flex;gap:10px;align-items:flex-start;margin:10px 0;font-size:15px}.pop input{width:20px;height:20px;margin-top:3px;accent-color:var(--plum);flex:none}
+.mixrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--bg);border-radius:10px;padding:6px 10px;margin-bottom:6px;font-size:14px}.mixrow b{min-width:11em}.mixrow input{accent-color:var(--plum);width:140px}
+.sess{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:10px 0 16px}.sess img{height:44px;border-radius:6px;vertical-align:middle;margin-right:6px}
+#consist .grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));margin-bottom:16px}#consist canvas{width:100%;display:block}.cbar{height:6px;background:var(--line);border-radius:3px;position:relative;margin:4px 0}.cbar i{position:absolute;top:-2px;width:3px;height:10px;background:var(--plum);border-radius:2px}.cbar b{position:absolute;left:50%;top:-3px;width:1px;height:12px;background:var(--ink)}
+.concerns{border:1px solid var(--honey);border-radius:12px;padding:10px 12px;margin:10px 0}.concerns h4{margin:0 0 2px;font:600 15px Poppins,sans-serif}.chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{min-height:38px;font-size:13.5px;border-radius:99px;padding:6px 12px}.chips button[aria-pressed=true]{background:var(--honey);color:#1b1b2b;border-color:transparent;font-weight:600}
+.sub{margin:0 0 6px 30px;display:grid;gap:4px}
+#elemList{display:grid;gap:6px;margin:6px 0}.el{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--bg);border-radius:10px;padding:6px 10px;font-size:14px}.el b{min-width:9em}.el input{accent-color:var(--plum);width:120px}.el button{min-height:34px;padding:4px 10px;font-size:13px}
+#elem{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 8px}
+.fx{display:grid;gap:6px;margin-top:8px}
+.fx label{display:flex;gap:10px;align-items:center;min-height:36px;font-size:15px}
+.fx input[type=checkbox]{width:20px;height:20px;accent-color:var(--plum)}
+details summary{cursor:pointer;font-weight:600;min-height:36px;display:flex;align-items:center}
+</style>
+<section id="studio" aria-label="Look studio">
+  <h2>Look studio</h2>
+  <p class="note" id="studioName"></p>
+  <div class="sess" id="sess">
+    <button type="button" class="main" id="sessSave">Save this edit as my session look</button>
+    <label class="pop" style="margin:0"><input type="checkbox" id="sessOn" checked> <span><b>Match photos to my session look</b></span></label>
+    <button type="button" id="sessCheck">Check consistency</button>
+    <button type="button" id="sessClear">Clear session look</button>
+    <span id="sessInfo" class="note">Edit one strong photo until you love it, then save it as your session look. Every photo you open after that starts with the same look and is matched to it.</span>
+  </div>
+  <div id="consist"></div>
+  <div class="studio">
+    <div class="pin">
+      <div class="stage">
+        <div id="scroller"><canvas id="cv"></canvas><div id="bcur" aria-hidden="true"></div></div>
+        <div class="stagebar">
+          <button type="button" id="undo" title="Undo (Ctrl/Cmd+Z)">↶ Undo</button>
+          <button type="button" id="redo" title="Redo (Ctrl/Cmd+Shift+Z)">↷ Redo</button>
+          <button type="button" id="before">Hold to see the original</button>
+          <button type="button" id="rotate">Rotate 90°</button>
+          <span class="dl" id="dlRow" style="display:none"><button type="button" id="dlEdit">⤓ Edited photo</button><button type="button" id="dlBA">⤓ Before / after</button><button type="button" id="dlRecipe">⤓ Recipe</button></span>
+          <span class="zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="1" aria-pressed="true">Fit</button><button type="button" data-zoom="2" aria-pressed="false">2×</button><button type="button" data-zoom="4" aria-pressed="false">4×</button></span>
+          <span id="focusHint">Click any part of your subject to select it. Alt/Option+click removes a part.</span>
+        </div>
+      </div>
+      <p class="note">The preview is a close approximation to help you choose a direction. Affinity's own sliders will look a little different, and your eye makes the final call.</p>
+    </div>
+    <div class="panel">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px"><h3 style="margin:0">Choose a look</h3>
+        <label class="pop" style="margin:0"><input type="checkbox" id="combine"> <span><b>Combine looks</b></span></label></div>
+      <div class="vibes" id="vibes"></div>
+      <div id="mix"></div>
+      <div class="concerns">
+        <h4>Something look off?</h4>
+        <p class="note" style="margin:0 0 6px">Tap what's bothering you. The preview fixes it, and you get the Affinity steps to fix it too.</p>
+        <div class="chips" id="fixes"></div>
+        <div id="noiseBox" style="display:none;margin-top:8px"><label class="ctl" style="color:var(--ink)">Grain removal <span class="note">light</span><input id="noiseAmt" type="range" min="10" max="100" value="50"><span class="note">strong</span> <span id="noiseAmtv">50</span></label></div>
+        <div id="smoothBox" style="display:none;margin-top:8px"><label class="ctl" style="color:var(--ink)">Skin smoothing <span class="note">subtle</span><input id="smoothAmt" type="range" min="10" max="100" value="45"><span class="note">soft</span> <span id="smoothAmtv">45</span></label></div>
+        <div id="faceBox" style="display:none;margin-top:8px"><button type="button" id="faceClick" aria-pressed="false">Click faces</button> <button type="button" id="faceClear">Back to automatic</button> <span class="note" id="faceNote"></span>
+          <label class="ctl" style="color:var(--ink);margin-top:6px">Face lift <span class="note">subtle</span><input id="faceAmt" type="range" min="0" max="100" value="50"><span class="note">more</span> <span id="faceAmtv">50</span></label></div>
+      </div>
+      <label class="ctl" style="color:var(--ink)">Strength <input id="amt" type="range" min="0" max="150" value="100"> <span id="amtv">100%</span></label>
+      <label class="ctl" style="color:var(--ink)">Warmth <span class="note">cooler</span><input id="warmth" type="range" min="-50" max="50" value="0"><span class="note">warmer</span> <span id="warmthv">0</span></label>
+      <div class="read" id="read"></div>
+      <label class="pop"><input type="checkbox" id="fxPop" checked> <span><b>Make the subject stand out</b><br><span class="note">Crisps up fine detail (eyes, lashes, hair, fabric) while keeping skin smooth, and gently darkens and quiets the background.</span></span></label>
+      <div class="subj">
+        <h4>Your subject</h4>
+        <p class="note" style="margin:0 0 6px"><span id="smartNote">The smart finder outlines your subject when you open a photo.</span></p>
+        <div class="trace big2" role="group" aria-label="Fix the subject outline">
+          <button type="button" data-trace="add" aria-pressed="false">＋ Add to subject</button>
+          <button type="button" data-trace="erase" aria-pressed="false">− Remove from subject</button>
+        </div>
+        <label class="ctl" style="color:var(--ink)">Brush size <span class="note">small</span><input id="brush" type="range" min="1" max="12" value="3"><span class="note">big</span></label>
+        <p class="note" style="margin:0">Brush loosely over what it missed (or got wrong). The brush snaps to the real edges, so you don't have to be exact. The outline shows while a brush is on, with the background tinted pink. Undo takes back any stroke.</p>
+        <label class="pop"><input type="checkbox" id="showMask"> <span>Always show the outline<br><span class="note">For checking. Otherwise it only shows while you fix it.</span></span></label>
+        <details class="more"><summary>More options</summary>
+          <div class="clicksel">
+            <span><button type="button" id="smartRun" style="min-height:34px;padding:4px 10px;font-size:13px">Find subject again</button></span>
+            <b>Click to add:</b> click a part in the photo (with no brush on) to grab that whole area. Alt/Option+click removes an area.
+            <div class="trace"><button type="button" data-trace="cutpart" aria-pressed="false">Remove part (then click it)</button><button type="button" id="partUndo">Undo click</button><button type="button" id="partClear">Clear clicks</button></div>
+            <label class="ctl" style="color:var(--ink)">Click spread <span class="note">less</span><input id="sens" type="range" min="0" max="100" value="45"><span class="note">more</span></label>
+            <span class="note" id="partNote">No fixes yet.</span>
+          </div>
+          <label class="ctl" style="color:var(--ink)">Whole outline <span class="note">tighter</span><input id="maskSize" type="range" min="-6" max="6" step="1" value="0"><span class="note">wider</span></label>
+          <div class="trace"><button type="button" id="traceClear">Clear all brush fixes</button></div>
+          <label class="pop"><input type="checkbox" id="onlyTrace"> <span>Use only my tracing<br><span class="note">Ignores the automatic guess and uses just what you painted.</span></span></label>
+        </details>
+        </div>
+      <div class="subj">
+        <h4>Erase objects</h4>
+        <p class="note" style="margin:0 0 6px">Paint over anything you want gone, like a stray cord, trash, a sign, a photobomber or a pole. The preview fills it in from what's around it, and each object gets its own Affinity steps. Paint its shadow too.</p>
+        <div class="trace">
+          <button type="button" data-trace="obj" aria-pressed="false">Paint object to erase</button>
+          <button type="button" data-trace="objx" aria-pressed="false">Unpaint</button>
+          <button type="button" id="objNew">+ New object</button>
+        </div>
+        <label class="ctl" style="color:var(--ink)">Erase brush size <span class="note">tiny</span><input id="obrush" type="range" min="2" max="80" value="14"><span class="note">big</span></label>
+        <div id="objList"></div>
+      </div>
+      <div class="subj">
+        <h4>Wow features</h4>
+        <p class="note" style="margin:0 0 6px">Pick a feature, like eyes, a ring or a sunset, and paint over it. It gets its own signature enhancement in the preview and its own step in the Affinity walkthrough. Use the strength slider for more or less wow.</p>
+        <div class="trace">
+          <select id="elem" aria-label="Element">
+            <option>Eyes</option><option>Engagement ring</option><option>Jewelry</option><option>Sunset or sky</option><option>Flowers or bouquet</option><option>Hair</option><option>Lips and smile</option><option>Lace and clothing details</option><option>Hands</option><option>Jersey and number</option><option>Ball or equipment</option><option>Other detail</option>
+          </select>
+          <button type="button" data-trace="sharp" aria-pressed="false">Paint feature</button>
+          <button type="button" data-trace="unsharp" aria-pressed="false">Erase feature</button>
+        </div>
+        <label class="ctl" style="color:var(--ink)">Feature brush size <span class="note">tiny</span><input id="fbrush" type="range" min="1" max="60" value="8"><span class="note">big</span></label>
+        <p class="note" style="margin:0">For eyes or a ring, keep this small and zoom in. The circle on the photo shows your brush size.</p>
+        <div id="elemList"></div>
+        <label class="ctl" style="color:var(--ink)">Light sharpening for the rest of the subject <input id="sharpAmt" type="range" min="0" max="100" value="30"> <span id="sharpAmtv">30</span></label>
+      </div>
+      <details id="fxBox">
+        <summary>Add a creative touch (optional)</summary>
+        <div class="fx">
+          <div class="lightrow"><b>Light source</b> <span class="note" id="lightNote">Found automatically (the brightest area).</span>
+            <button type="button" data-trace="light" aria-pressed="false">Click to place the light</button><button type="button" id="lightAuto">Auto</button></div>
+          <label><input type="checkbox" id="fxBlur"> Background blur (bokeh look)</label>
+          <div class="sub">
+            <label class="ctl" style="color:var(--ink)">Blur amount <input id="blurAmt" type="range" min="5" max="100" value="30"> <span id="blurAmtv">30</span></label>
+            <label class="ctl" style="color:var(--ink)">Edge softness <input id="feather" type="range" min="0" max="100" value="60"> <span id="featherv">60</span></label>
+            <label class="pop" style="margin:4px 0"><input type="checkbox" id="ground" checked> <span>Keep the ground near their feet sharper, like a real lens</span></label>
+          </div>
+          <label><input type="checkbox" id="fxOrbs"> Bokeh light orbs (from real lights in the background)</label>
+          <div class="sub"><label class="ctl" style="color:var(--ink)">Strength <input id="fxOrbsS" type="range" min="10" max="150" value="60"> <span id="fxOrbsSv">60</span></label></div>
+          <label><input type="checkbox" id="fxFlare"> Sun flare (at the light source)</label>
+          <div class="sub"><label class="ctl" style="color:var(--ink)">Strength <input id="fxFlareS" type="range" min="10" max="150" value="50"> <span id="fxFlareSv">50</span></label></div>
+          <label><input type="checkbox" id="fxGlow"> Soft glow (bright areas bloom)</label>
+          <div class="sub"><label class="ctl" style="color:var(--ink)">Strength <input id="fxGlowS" type="range" min="10" max="150" value="60"> <span id="fxGlowSv">60</span></label></div>
+          <label><input type="checkbox" id="fxHaze"> Atmospheric haze</label>
+          <div class="sub"><label class="ctl" style="color:var(--ink)">Strength <input id="fxHazeS" type="range" min="10" max="150" value="50"> <span id="fxHazeSv">50</span></label></div>
+          <label><input type="checkbox" id="fxGrain"> Film grain</label>
+          <div class="sub"><label class="ctl" style="color:var(--ink)">Strength <input id="fxGrainS" type="range" min="10" max="150" value="40"> <span id="fxGrainSv">40</span></label></div>
+          <label><input type="checkbox" id="fxSpill"> Light spill from a bright opening</label>
+          <div class="sub"><label class="ctl" style="color:var(--ink)">Strength <input id="fxSpillS" type="range" min="10" max="150" value="60"> <span id="fxSpillSv">60</span></label></div>
+          <label><input type="checkbox" id="fxRays"> Light rays and sunburst</label>
+          <div class="sub"><label class="ctl" style="color:var(--ink)">Strength <input id="fxRaysS" type="range" min="10" max="150" value="60"> <span id="fxRaysSv">60</span></label></div>
+          <label><input type="checkbox" id="fxGrad"> Graduated sky (darken the sky)</label>
+          <label><input type="checkbox" id="fxFore"> Foreground blur (shoot-through look)</label>
+          <label><input type="checkbox" id="fxReflect"> Add a reflection</label>
+          <div class="sub">
+            <label class="ctl" style="color:var(--ink)">Type <select id="reflType" style="min-height:40px;border-radius:8px"><option value="floor">Glossy floor (court, gym, tile, stage)</option><option value="water">Water (whole scene)</option></select></label>
+            <label class="ctl" style="color:var(--ink)"><span id="lineLabel">Floor line (at the feet)</span> <input id="waterline" type="range" min="30" max="98" value="80"> <span id="waterlinev">80</span>%</label>
+            <button type="button" id="feetBtn" style="justify-self:start">Find the feet</button>
+            <label class="ctl" style="color:var(--ink)">Reflection strength <input id="reflOp" type="range" min="10" max="80" value="35"> <span id="reflOpv">35</span>%</label>
+            <label class="ctl" style="color:var(--ink)">Reflection length <input id="reflLen" type="range" min="0" max="100" value="40"> <span id="reflLenv">40</span></label>
+          </div>
+        </div>
+      </details>
+    </div>
+  </div>
+  <div class="panel recipe" style="margin-top:20px">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center">
+      <h3 id="recipeTitle">Your Affinity recipe</h3>
+      <button type="button" id="copyRecipe">Copy recipe</button>
+    </div>
+    <div id="recipe"></div>
+    <textarea id="recipeOut" readonly aria-label="Recipe text to copy" style="display:none;width:100%;min-height:120px;font:13px/1.4 monospace"></textarea>
+    <p class="note">Slider names follow Affinity's Develop studio and adjustment layers. Tick each step off as you go. The numbers are starting points for this photo, so adjust them to taste. Every step is its own layer, so nothing is permanent.</p>
+  </div>
+</section>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const RAW=/\.(cr2|cr3|nef|nrw|arw|dng|raf|orf|rw2|pef|srw)$/i;
+let confirmClear=false,photos=[],groups=[],view='keep',current=null,busy=false;
+
+/* ---------- decoding ---------- */
+async function decode(file){
+  if(!RAW.test(file.name)) return await createImageBitmap(file);
+  const buf=new Uint8Array(await file.arrayBuffer());
+  const offs=[];
+  for(let i=0;i<buf.length-3&&offs.length<12;i++){ if(buf[i]===0xFF&&buf[i+1]===0xD8&&buf[i+2]===0xFF) offs.push(i); }
+  let best=null;
+  for(const o of offs){
+    try{ const b=await createImageBitmap(file.slice(o,file.size,'image/jpeg'));
+      if(!best||b.width*b.height>best.width*best.height){ best&&best.close(); best=b; } else b.close(); }catch(e){}
+  }
+  if(!best) throw new Error('no preview');
+  return best;
+}
+function toCanvas(bmp,maxSide,rot=0){
+  const s=Math.min(1,maxSide/Math.max(bmp.width,bmp.height));
+  let w=Math.round(bmp.width*s),h=Math.round(bmp.height*s);
+  const c=document.createElement('canvas');
+  const sw=rot%180?h:w, sh=rot%180?w:h; c.width=sw;c.height=sh;
+  const x=c.getContext('2d',{willReadFrequently:true});
+  x.translate(sw/2,sh/2);x.rotate(rot*Math.PI/180);x.drawImage(bmp,-w/2,-h/2,w,h);
+  return c;
+}
+
+/* ---------- analysis ---------- */
+function analyze(c){
+  const w=c.width,h=c.height,d=c.getContext('2d').getImageData(0,0,w,h).data,n=w*h;
+  const g=new Float32Array(n);let sum=0,sq=0,hi=0,lo=0,sat=0,warm=0,R=0,G=0,B=0;
+  for(let i=0,p=0;i<n;i++,p+=4){
+    const r=d[p]/255,gg=d[p+1]/255,b=d[p+2]/255,L=.2126*r+.7152*gg+.0722*b;
+    g[i]=L;sum+=L;sq+=L*L;if(L>.98)hi++;if(L<.02)lo++;
+    const mx=Math.max(r,gg,b),mn=Math.min(r,gg,b);sat+=mx?(mx-mn)/mx:0;warm+=r-b;R+=r;G+=gg;B+=b;
+  }
+  const mean=sum/n,std=Math.sqrt(Math.max(0,sq/n-mean*mean));
+  const T=8,tv=new Float64Array(T*T),ts=new Float64Array(T*T),tc=new Float64Array(T*T),hist=new Float64Array(181),th=new Float64Array(T*T*181);
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+    const i=y*w+x,l=4*g[i]-g[i-1]-g[i+1]-g[i-w]-g[i+w];
+    const t=Math.min(T-1,(y*T/h)|0)*T+Math.min(T-1,(x*T/w)|0);
+    ts[t]+=l;tv[t]+=l*l;tc[t]++;
+    const gx=g[i-w+1]+2*g[i+1]+g[i+w+1]-g[i-w-1]-2*g[i-1]-g[i+w-1],gy=g[i+w-1]+2*g[i+w]+g[i+w+1]-g[i-w-1]-2*g[i-w]-g[i-w+1],mg=Math.hypot(gx,gy);
+    if(mg>.4){let a=Math.atan2(gy,gx)*57.2958+90;while(a>90)a-=180;while(a<=-90)a+=180;th[t*181+Math.round(a)+90]+=mg;}
+  }
+  const tvar=[];for(let t=0;t<T*T;t++){const m=ts[t]/tc[t];tvar.push(tv[t]/tc[t]-m*m);}
+  const vars=tvar.map((v,t)=>({v,t})).sort((a,b)=>b.v-a.v);
+  const sharp=(vars[0].v+vars[1].v+vars[2].v)/3,maxV=vars[0].v||1e-9;
+  // subject = the sharpest tiles; find where it sits and how it stands out
+  let sw=0,sx=0,sy=0,sv=0,sc=0,ov=0,oc=0,r0=T,r1=0,c0=T,c1=0;
+  tvar.forEach((v,t)=>{const r=(t/T)|0,c=t%T;if(v>=.35*maxV){sw+=v;sx+=v*(c+.5)/T;sy+=v*(r+.5)/T;sv+=v;sc++;r0=Math.min(r0,r);r1=Math.max(r1,r);c0=Math.min(c0,c);c1=Math.max(c1,c);}else{ov+=v;oc++;}});
+  const fx=sx/sw,fy=sy/sw,sep=oc?(sv/sc)/Math.max(ov/oc,1e-9):1;
+  // judge level from the background, where horizons and walls live
+  const near=t=>{const r=(t/T)|0,c=t%T;for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){const rr=r+dr,cc=c+dc;if(rr>=0&&rr<T&&cc>=0&&cc<T&&tvar[rr*T+cc]>=.35*maxV)return true;}return false;};
+  let used=0;tvar.forEach((v,t)=>{if(!near(t)){used++;for(let b=0;b<181;b++)hist[b]+=th[t*181+b];}});
+  if(!used)th.forEach((v,i)=>hist[i%181]+=v);
+  // level check: strongest near-horizontal or near-vertical line angle
+  const tot=hist.reduce((a,b)=>a+b,0)||1,win=b=>(hist[b-1]||0)+hist[b]+(hist[b+1]||0);
+  let hb=90,hw=0,vb=0,vw=0;
+  for(let b=76;b<=104;b++)if(hist[b]>hist[hb]||(hist[b]===hist[hb]&&Math.abs(b-90)<Math.abs(hb-90)))hb=b;hw=win(hb);
+  for(const b of[0,...Array(15).keys()].map((k,i)=>i?k+1:0).concat([...Array(15).keys()].map(k=>179-k)))if(hist[b]>(hist[vb]||0))vb=b;vw=win(vb);
+  let tilt=null;
+  if(hw/tot>.05&&Math.abs(hb-90)>0)tilt=hb-90;else if(hw/tot>.05)tilt=0;
+  else if(vw/tot>.05)tilt=vb<90?vb:vb-180;
+  if(tilt!=null)tilt=Math.round(Math.abs(tilt));
+  const box={top:r0/T,bottom:(r1+1)/T,left:c0/T,right:(c1+1)/T};
+  // difference hash 9x8
+  const hash=[];const cell=(cx,cy)=>{let s=0,k=0;const x0=(cx*w/9)|0,x1=((cx+1)*w/9)|0,y0=(cy*h/8)|0,y1=((cy+1)*h/8)|0;
+    for(let y=y0;y<y1;y+=2)for(let x=x0;x<x1;x+=2){s+=g[y*w+x];k++;}return s/(k||1);};
+  for(let y=0;y<8;y++){const row=[];for(let x=0;x<9;x++)row.push(cell(x,y));for(let x=0;x<8;x++)hash.push(row[x]<row[x+1]?1:0);}
+  return{mean,std,hi:hi/n,lo:lo/n,sat:sat/n,warm:warm/n,sharp,fx,fy,sep,tilt,box,hash,rgb:[R/n,G/n,B/n],portrait:h>w};
+}
+const ham=(a,b)=>{let k=0;for(let i=0;i<64;i++)if(a[i]!==b[i])k++;return k;};
+
+/* ---------- ingest ---------- */
+async function addFiles(list){
+  const files=[...list].filter(f=>/^image\//.test(f.type)||RAW.test(f.name));
+  if(!files.length||busy)return;
+  busy=true;$('bar').style.display='block';let fail=0;
+  for(let i=0;i<files.length;i++){
+    const f=files[i];
+    $('status').textContent=`Reading ${i+1} of ${files.length}: ${f.name}`;
+    $('bar').firstElementChild.style.width=((i+1)/files.length*100)+'%';
+    try{
+      const bmp=await decode(f);const c=toCanvas(bmp,512);bmp.close();
+      const a=analyze(c);
+      const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.82));
+      if(photos.some(q=>q.name===f.name&&q.file&&q.file.size===f.size))continue; // already in this session
+      const np={id:photos.length,file:f,name:f.name,url:URL.createObjectURL(blob),raw:RAW.test(f.name),star:false,rot:0,thumbBlob:blob,...a};await attachSaved(np);photos.push(np);if(!np.savedRec)markDirty(np);
+    }catch(e){fail++;}
+    if(i%4===3)await new Promise(r=>setTimeout(r,0));
+  }
+  busy=false;$('bar').style.display='none';
+  $('status').textContent=`${photos.length} photos in this session.`+(fail?` ${fail} couldn't be read (some RAW types and HEIC files only open in certain browsers).`:'');
+  build();showMissing();
+}
+
+/* ---------- saved sessions (projects): stored in this browser with IndexedDB ---------- */
+let DB=null,projId=null,projects=[],saveT=0,dirty=new Set(),saving=false;
+function idb(){return new Promise((res,rej)=>{if(DB)return res(DB);const r=indexedDB.open('cull-studio',1);
+  r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('projects',{keyPath:'id'});const ps=d.createObjectStore('photos',{keyPath:'key'});ps.createIndex('proj','proj');};
+  r.onsuccess=()=>{DB=r.result;res(DB);};r.onerror=()=>rej(r.error);});}
+function tx(store,mode,fn){return idb().then(d=>new Promise((res,rej)=>{const t=d.transaction(store,mode),st=t.objectStore(store);let out;Promise.resolve(fn(st)).then(v=>out=v);t.oncomplete=()=>res(out);t.onerror=()=>rej(t.error);}));}
+const reqP=r=>new Promise((res,rej)=>{r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
+const pkey=(p)=>projId+'|'+p.name+'|'+(p.file?p.file.size:p.size||0);
+async function cBlob(c){if(!c)return null;const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let any=false;for(let i=3;i<d.length;i+=64)if(d[i]){any=true;break;}
+  if(!any)return{w:c.width,h:c.height,empty:true};return{w:c.width,h:c.height,blob:await new Promise(r=>c.toBlob(r,'image/png'))};}
+async function bCanvas(o){if(!o)return null;const c=document.createElement('canvas');c.width=o.w;c.height=o.h;if(o.blob){const b=await createImageBitmap(o.blob);c.getContext('2d').drawImage(b,0,0);b.close();}return c;}
+async function packSnap(h){if(!h)return null;return{...h,add:await cBlob(h.add),era:await cBlob(h.era),ref:await cBlob(h.ref),
+  elems:Object.fromEntries(await Promise.all(Object.entries(h.elems).map(async([k,v])=>[k,{amt:v.amt,c:await cBlob(v.c)}]))),objs:await Promise.all(h.objs.map(async o=>({name:o.name,c:await cBlob(o.c)}))),
+  parts:h.parts.map(p=>({add:p.add,pt:p.pt,m:Uint8Array.from(p.m,v=>Math.round(v*255))}))};}
+async function unpackSnap(h){if(!h)return null;return{...h,add:await bCanvas(h.add),era:await bCanvas(h.era),ref:await bCanvas(h.ref),
+  elems:Object.fromEntries(await Promise.all(Object.entries(h.elems||{}).map(async([k,v])=>[k,{amt:v.amt,c:await bCanvas(v.c)}]))),objs:await Promise.all((h.objs||[]).map(async o=>({name:o.name,c:await bCanvas(o.c)}))),
+  parts:(h.parts||[]).map(p=>({add:p.add,pt:p.pt,m:Float32Array.from(p.m,v=>v/255)}))};}
+function markDirty(p){if(!p||!projId)return;dirty.add(p);clearTimeout(saveT);saveT=setTimeout(saveNow,900);$('saveNote').textContent='Saving…';}
+async function saveNow(){
+  if(saving){clearTimeout(saveT);saveT=setTimeout(saveNow,600);return;}saving=true;
+  try{
+    const list=[...dirty];dirty.clear();
+    for(const p of list){
+      if(p===current&&base){p.saved=snap();p.smart=smartFor===base?smart:null;p.savedW=base.width;p.savedH=base.height;}
+      const rec={key:pkey(p),proj:projId,name:p.name,size:p.file?p.file.size:p.size||0,star:!!p.star,userPick:!!p.userPick,rot:p.rot||0,
+        thumb:p.thumbBlob||null,savedW:p.savedW||0,savedH:p.savedH||0,saved:p.saved?await packSnap(p.saved):null,
+        smart:p.smart?Uint8Array.from(p.smart,v=>Math.round(v*255)):null};
+      if(!rec.thumb&&p.url){try{rec.thumb=p.thumbBlob=await (await fetch(p.url)).blob();}catch(e){}}
+      await tx('photos','readwrite',st=>st.put(rec));
+    }
+    await saveProjMeta();
+    $('saveNote').textContent='Saved ✓ '+new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+  }catch(e){$('saveNote').textContent='Couldn\'t save on this device (storage may be full or blocked). Use Back up to keep a copy.';}
+  saving=false;
+}
+async function saveProjMeta(){const pr=projects.find(x=>x.id===projId);if(!pr)return;pr.updated=Date.now();pr.look=session||null;await tx('projects','readwrite',st=>st.put(pr));}
+async function loadProjects(){projects=await tx('projects','readonly',st=>reqP(st.getAll()));projects.sort((a,b)=>b.updated-a.updated);}
+function renderProjSel(){$('projSel').innerHTML=projects.map(p=>`<option value="${esc(p.id)}"${p.id===projId?' selected':''}>${esc(p.name)}</option>`).join('');}
+async function newProject(name){const pr={id:'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),name:name||'Untitled session',created:Date.now(),updated:Date.now(),look:null};
+  await tx('projects','readwrite',st=>st.put(pr));projects.unshift(pr);return pr;}
+async function recordsFor(id){return tx('photos','readonly',st=>reqP(st.index('proj').getAll(id)));}
+async function showMissing(){
+  if(!projId)return;const recs=await recordsFor(projId),have=new Set(photos.map(p=>p.name+'|'+(p.file?p.file.size:0)));
+  const miss=recs.filter(r=>!have.has(r.name+'|'+r.size));
+  if(!miss.length){$('missing').innerHTML='';return;}
+  const urls=miss.slice(0,24).map(r=>r.thumb?URL.createObjectURL(r.thumb):'');
+  $('missing').innerHTML=`<b>${miss.length} photo${miss.length>1?'s':''} from this session ${miss.length>1?'are':'is'} saved but not loaded.</b> Drop the same photos (or the whole folder) in below and your stars, picks and edits reconnect. `+miss.slice(0,24).map((r,i)=>urls[i]?`<img src="${urls[i]}" alt="${esc(r.name)}" title="${esc(r.name)}">`:'').join('')+(miss.length>24?` and ${miss.length-24} more`:'');
+}
+async function switchProject(id){
+  if(dirty.size||current)await (current&&base?(dirty.add(current),saveNow()):saveNow());
+  photos.forEach(p=>URL.revokeObjectURL(p.url));photos=[];groups=[];base=null;current=null;$('results').style.display='none';$('studio').style.display='none';
+  projId=id;try{localStorage.setItem('cullProject',id);}catch(e){}
+  const pr=projects.find(x=>x.id===id);session=pr&&pr.look||null;showSession();renderProjSel();
+  $('status').textContent=pr?`Session "${pr.name}" is open.`:'';await showMissing();
+}
+async function attachSaved(p){ // reconnect a newly added photo to what was saved for it
+  if(!projId)return;try{const rec=await tx('photos','readonly',st=>reqP(st.get(pkey(p))));if(!rec)return;
+    p.star=rec.star;p.userPick=rec.userPick;p.rot=rec.rot;p.thumbBlob=rec.thumb;p.savedRec=rec;}catch(e){}
+}
+async function bootProjects(){
+  try{await loadProjects();let id=null;try{id=localStorage.getItem('cullProject');}catch(e){}
+    if(!projects.length){const pr=await newProject('My first session');id=pr.id;}
+    if(!projects.find(p=>p.id===id))id=projects[0].id;await switchProject(id);}
+  catch(e){$('saveNote').textContent='This browser is blocking saved sessions here, so work lasts only while the page is open.';}
+}
+/* ---------- grouping + scoring ---------- */
+function build(){
+  if(!photos.length){$('results').style.display='none';return;}
+  const list=[...photos].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+  const ls=list.map(p=>Math.log(p.sharp*1e4+1)),m=ls.reduce((a,b)=>a+b,0)/ls.length;
+  const sd=Math.sqrt(ls.reduce((a,b)=>a+(b-m)**2,0)/ls.length)||1;
+  list.forEach((p,i)=>{
+    const z=(ls[i]-m)/sd,R=[];
+    const add=(k,w,s,t)=>R.push({k,w,s,t});
+    add('Sharp focus',30,z>.3?'good':z>-.75?'ok':'bad',z>.3?'Subject is crisp compared with the rest of this session.':z>-.75?'Acceptable focus. Zoom in on the eyes before you commit.':'Soft or blurry: missed focus, motion blur or camera shake.');
+    let es,et;
+    if(p.hi>.03){es='bad';et=`Blown highlights on about ${Math.round(p.hi*100)}% of the frame. That detail is gone, even in RAW.`;}
+    else if(p.mean<.16){es='ok';et='Very dark. Fine for a moody look, and RAW files can usually be lifted.';}
+    else if(p.mean>.76){es='ok';et='Very bright. Check skin and white clothing for lost detail.';}
+    else if(p.hi>.008){es='ok';et='A little highlight clipping, probably sky or a bright spot.';}
+    else{es='good';et='Well exposed: detail holds in both highlights and shadows.';}
+    add('Exposure',20,es,et);
+    add('Subject separation',12,p.sep>3.5?'good':p.sep>1.8?'ok':'bad',p.sep>3.5?'Subject stands out clearly from a softer background.':p.sep>1.8?'Some separation. A wider aperture or a cleaner background would make the subject pop more.':'The background is as sharp and busy as the subject, so the eye has nowhere to land.');
+    const th=[[1/3,1/3],[2/3,1/3],[1/3,2/3],[2/3,2/3]],dT=Math.min(...th.map(([x,y])=>Math.hypot(p.fx-x,p.fy-y))),dC=Math.hypot(p.fx-.5,p.fy-.45);
+    add('Rule of thirds',10,dT<.1||dC<.07?'good':dT<.2?'ok':'bad',dT<.1?'Subject sits on a rule-of-thirds point.':dC<.07?'Subject is centered on purpose, which works for symmetrical portraits.':dT<.2?'Close to a thirds line. A small crop in Affinity would place it exactly.':'Subject sits in an awkward spot, neither centered nor on a third.');
+    const t=p.tilt,at=t==null?0:Math.abs(t);
+    add('Level horizon',8,t==null||at<=1.5?'good':at<=4||at>=10?'ok':'bad',t==null?'No strong straight lines to judge.':at<=1.5?'Horizon and verticals look level.':at<=4?`Tilted about ${at}°. Straighten it with the Crop tool.`:at>=10?`Strong ${at}° angle. That looks intentional (a Dutch tilt).`:`Tilted about ${at}°, which reads as a mistake. Straighten it with the Crop tool.`);
+    add('Contrast',8,p.std<.1?'ok':'good',p.std<.1?'Flat light. It will need contrast in editing.':'Healthy contrast.');
+    const b=p.box;
+    add('Headroom',6,b.top===0&&b.bottom-b.top<.75?'ok':b.top>=.5?'ok':'good',b.top===0&&b.bottom-b.top<.75?'Subject touches the top edge. Make sure the crop doesn\'t chop off the top of the head awkwardly.':b.top>=.5?'Lots of empty space above the subject. Consider cropping tighter.':'Comfortable space above the subject.');
+    add('Balance',6,p.fx<.12||p.fx>.88||p.fy>.9?'bad':'good',p.fx<.12||p.fx>.88||p.fy>.9?'Subject is jammed against the edge of the frame.':'The frame feels balanced.');
+    const pts={good:1,ok:.6,bad:.1},W=R.reduce((a,r)=>a+r.w,0);
+    p.rules=R;p.score=Math.round(R.reduce((a,r)=>a+r.w*pts[r.s],0)/W*100);
+    const bad=R.filter(r=>r.s==='bad');
+    p.verdict=R[0].s==='bad'||R[1].s==='bad'?'Cut':p.score>=80&&!bad.length?'Keep':'Maybe';
+    p.why=(bad.length?bad:R.filter(r=>r.s==='ok')).slice(0,2).map(r=>r.k+': '+r.t.split('.')[0]).join(' · ')||'Passes every rule.';
+  });
+  const thr=+$('strict').value;groups=[];let cur=null;
+  for(const p of list){
+    const cd=c=>Math.hypot(...p.rgb.map((v,i)=>v-c.rgb[i]))*60;
+    const same=cur&&(ham(p.hash,cur.last.hash)+cd(cur.last)<=thr||ham(p.hash,cur.items[0].hash)+cd(cur.items[0])<=thr);
+    if(same){cur.items.push(p);cur.last=p;}else{cur={items:[p],last:p,pick:null};groups.push(cur);}
+  }
+  groups.forEach((gr,i)=>{gr.n=i+1;const mine=gr.items.find(q=>q.userPick);if(mine)gr.pick=mine;else if(!gr.pick||!gr.items.includes(gr.pick))gr.pick=gr.items.reduce((a,b)=>b.score>a.score?b:a);});
+  $('results').style.display='block';render();
+}
+function render(){
+  const stars=photos.filter(p=>p.star).length;
+  const gp=groups.map(g=>g.pick),nk=gp.filter(p=>p.verdict==='Keep').length;
+  $('summary').innerHTML=[[photos.length,'photos'],[groups.length,'groups of similar shots'],[Math.min(nk,+$('topN').value),'top picks'],[photos.filter(p=>p.verdict==='Cut').length,'cuts'],[stars,'starred by you']].map(([a,b])=>`<div><b>${a}</b>${b}</div>`).join('');
+  if(view!=='groups'){
+    let picks;
+    if($('onlyStars').checked)picks=photos.filter(p=>p.star);
+    else if(view==='cut')picks=photos.filter(p=>p.verdict==='Cut');
+    else picks=gp.filter(p=>p.verdict===(view==='keep'?'Keep':'Maybe'));
+    picks.sort((a,b)=>b.score-a.score);
+    if(view==='keep'&&!$('onlyStars').checked)picks=picks.slice(0,+$('topN').value);
+    $('viewHint').textContent=$('onlyStars').checked?'Only the photos you starred.':{keep:'Chosen for you: the best frame of each set, and it passes the photography rules. Tap "Photography rules" on any card to see why. Star the ones you love, and click a photo to edit it.',maybe:'The best frame of its set, but it breaks a rule or two. Worth a look if a pose or expression matters to you.',cut:'Missed focus or lost exposure. These are safe to skip.'}[view];
+    const ico={good:'✓',ok:'!',bad:'✕'};
+    $('view').innerHTML=`<div class="grid">${picks.map(p=>{const g=groups.find(g=>g.items.includes(p));return`
+      <div class="card"><div style="position:relative"><button class="pic" data-open="${p.id}" aria-label="Open ${esc(p.name)} in the look studio" style="width:100%"><img src="${p.url}" alt=""></button>
+      <span class="score v-${p.verdict}">${p.verdict} · ${p.score}</span><button class="star" data-star="${p.id}" aria-pressed="${p.star}" aria-label="Star ${esc(p.name)}">★</button></div>
+      <div class="info"><span class="name">${esc(p.name)}${p.raw?' · RAW':''}</span><span>${g&&g.items.length>1?(g.pick===p?`Best of ${g.items.length} similar`:`One of ${g.items.length} similar`):'One of a kind'}</span><span class="why">${esc(p.why)}</span>
+      <details class="rules"><summary>Photography rules</summary><ul>${p.rules.map(r=>`<li class="r-${r.s}"><b>${ico[r.s]} ${esc(r.k)}</b> ${esc(r.t)}</li>`).join('')}</ul></details></div>
+      <button class="open" data-open="${p.id}">Edit this one</button></div>`}).join('')||'<p>Nothing here yet.</p>'}</div>`;
+  }else{
+    $('viewHint').textContent='Each row is one set of similar shots. The gold frame is the pick. Click any frame to make it the pick instead.';
+    $('view').innerHTML=groups.map(g=>`<div class="group"><h3>Group ${g.n} · ${g.items.length} frame${g.items.length>1?'s':''}</h3><div class="strip">${
+      g.items.map(p=>`<button class="${p===g.pick?'best':''}" data-pick="${g.n}:${p.id}" aria-label="${esc(p.name)}, score ${p.score}"><img src="${p.url}" alt="" loading="lazy"><span>${p.score}</span></button>`).join('')}</div></div>`).join('');
+  }
+}
+
+/* ---------- looks ---------- */
+const VIBES={
+  natural:{name:'Natural (no look)',natural:1,M:.46,C:0,S:0,W:0,hl:0,sh:0,fade:0,vig:0,split:[[0,0],[0,0]],bands:[],curve:'',hsl:[],
+    tip:'Natural edits should be invisible. If anyone would notice the edit, pull it back.'},
+  dreamy:{name:'Dreamy florals',M:.42,C:.14,S:.4,W:-.06,hl:-.2,sh:.15,fade:.07,vig:.2,split:[[205,.3],[330,.12]],
+    bands:[[345,35,0,.25,-.03],[320,30,0,.2,0],[115,50,20,-.3,-.1],[210,45,0,.1,0]],
+    curve:'a soft, low-contrast curve: lift the bottom-left point a little for airy, matte shadows and keep highlights gentle',
+    tip:'This look is mostly made in camera: shoot wide open (f/1.8–f/2.8), get close, and shoot through other flowers so soft color blobs float in front of and behind your subject. Pair it with Background blur and Foreground blur.'},
+  doorway:{name:'Golden doorway glow',M:.34,C:.26,S:.38,W:.16,hl:-.1,sh:.18,fade:.02,vig:.35,low:.6,shape:1,split:[[30,.12],[38,.38]],
+    bands:[[30,25,0,.15,.05],[55,25,-8,.1,0],[215,50,0,-.5,0],[115,50,-20,-.35,0]],
+    curve:'an S-curve that keeps the brightest light glowing, deepens the frame around it, and keeps a little texture in the shadows',
+    tip:'Expose for the bright opening, then lift the shadows just enough to keep the stone, wood or brick texture. Turn on Light spill so the glow pours out of the opening onto the frame and floor.'},
+  golden:{name:'Golden-hour landscape',M:.45,C:.24,S:.42,W:.1,hl:-.6,sh:.45,fade:0,vig:.25,clar:.35,split:[[215,.18],[35,.32]],
+    bands:[[30,25,0,.15,0],[55,25,-6,.1,.05],[220,45,0,-.1,-.15],[115,50,-15,-.2,0]],
+    curve:'a moderate S-curve, with the top-right point kept slightly below white so the sun area holds detail',
+    tip:'Pull the highlights way down for the sky and lift the shadows for the foreground. That is the whole HDR feel. Add Graduated sky to darken the sky further, and Light rays if the sun is in the frame.'},
+  coolwarm:{name:'Cool scene, warm light',M:.43,C:.22,S:.36,W:-.12,hl:-.45,sh:.3,fade:.02,vig:.2,clar:.25,split:[[215,.3],[40,.3]],
+    bands:[[215,45,0,.12,-.1],[185,30,0,.1,0],[115,50,10,-.15,0],[30,25,0,.1,.05]],
+    curve:'a gentle S-curve for depth, with both ends kept so the mist and the deep shadows hold detail',
+    tip:'Cool the whole photo, then paint the warmth back only where the sun actually touches: peaks, treetops, mist or the side of a face. Use a White Balance layer with a black mask, painted white with a soft brush at 30% opacity.'},
+  cinematic:{name:'Muted cinematic',M:.4,C:.12,S:.16,W:.04,hl:-.3,sh:.2,fade:.1,vig:.3,split:[[165,.14],[40,.16]],
+    bands:[[115,50,-15,-.55,-.1],[215,50,0,-.55,0],[55,25,0,-.3,0],[30,25,0,-.2,0]],
+    curve:'a flat, faded curve: lift the black point clearly and pull the white point down a little, so nothing is pure black or pure white',
+    tip:'Quiet and filmic. Let the light carry the photo. A sunburst behind a tree or the subject is the perfect accent, so try Light rays and sunburst.'},
+  teal:{name:'Moody teal and amber',M:.27,C:.2,S:.3,W:0,hl:-.05,sh:.06,fade:.04,vig:.35,low:.8,shape:1,split:[[188,.38],[32,.32]],
+    bands:[[115,55,40,-.38,-.28],[60,25,-12,.1,0],[30,22,0,.12,.05],[215,45,-22,-.15,-.05],[180,30,0,-.1,-.12]],
+    curve:'pull the middle of the line down about 10% so most of the photo sinks into shadow, keep the top-right end where it is so the light stays bright, and lift the bottom-left point slightly so the shadows look soft instead of pure black',
+    hsl:['Greens: hue far toward cyan/teal (about +40°), saturation −35 to −40%, luminance −25 to −30%','Yellows: hue toward orange, saturation +10%','Oranges (light and autumn leaves): saturation +10%, luminance +5%','Blues: hue toward cyan, saturation −15%','Cyans: saturation −10%, luminance −10%'],
+    tip:'The magic is contrast between light and dark: only the places light actually lands should be bright and warm. Everything else stays deep teal.'},
+  window:{name:'Moody window light',M:.28,C:.2,S:.2,W:.08,hl:-.15,sh:.02,fade:.05,vig:.4,low:.85,shape:1,split:[[25,.28],[38,.2]],
+    bands:[[115,55,-25,-.5,-.2],[215,55,0,-.6,-.15],[30,22,0,-.1,.05],[0,22,0,-.15,0],[180,30,0,-.5,-.1]],
+    curve:'pull the middle of the line down 10–15% to darken the room, keep the highlights where they are so the window light still glows on the subject, and lift the bottom-left point a little for soft, brown, matte shadows',
+    hsl:['Greens (plants, outdoors): hue toward yellow, saturation −50%, luminance −20%','Blues and cyans (window, sky): saturation −50 to −60%, luminance −15%, so cool light from outside turns neutral','Oranges (skin): saturation −10%, luminance +5% for soft, glowing skin','Reds: saturation −15%'],
+    tip:'Light should fall off from the window: brightest on the face and shoulders closest to it, fading into dark corners. If the room looks muddy instead of dark and rich, lower Exposure rather than adding saturation.'},
+  moody:{name:'Foggy and earthy',M:.36,C:.17,S:.22,W:-.01,hl:-.35,sh:.12,fade:.05,vig:.22,split:[[35,.14],[205,.2]],
+    bands:[[115,55,-22,-.48,-.22],[60,30,-8,-.3,-.1],[30,22,0,-.12,0],[215,50,0,-.38,.05],[180,30,0,-.3,0]],curve:'a soft, shallow S-curve. Lift the bottom-left (black) point up a little so shadows look matte instead of crushed, and pull the top-right (white) point down slightly so fog and sky stay soft gray instead of white',
+    hsl:['Greens: hue toward yellow (olive), saturation −40 to −50%, luminance −20 to −25%','Yellows: hue toward orange, saturation −30%, luminance −10%','Oranges (autumn leaves and skin): saturation −10 to −15%, so leaves look rusty and skin stays natural','Blues: saturation −35%, luminance +5%, for misty blue-gray sky and fog','Cyans and aquas: saturation −30%'],
+    tip:'This look comes from muted olive greens, rusty earth tones, cool foggy highlights and soft (not crushed) shadows. If the photo starts looking muddy, raise Exposure a touch rather than adding contrast.'},
+  warm:{name:'Warm and vibrant',M:.52,C:.20,S:.46,W:.10,hl:-.2,sh:.25,fade:0,vig:.15,split:[[25,.10],[42,.22]],
+    bands:[[30,25,0,.06,.06],[55,25,-6,0,0],[115,45,-10,-.12,0],[215,40,0,.1,0]],curve:'a light S-curve to add punch, with the midpoint nudged up slightly',
+    hsl:['Oranges: saturation +5%, luminance +8% for glowing skin','Yellows: hue shifted toward orange a touch','Greens: hue toward yellow, saturation −10% so grass stays from turning neon','Blues: saturation +10%'],
+    tip:'Push Vibrance before Saturation, because Vibrance protects skin tones.'},
+  airy:{name:'Light and airy',M:.63,C:.15,S:.28,W:.04,hl:-.35,sh:.45,fade:.07,vig:0,split:[[40,.05],[45,.08]],
+    bands:[[115,45,0,-.28,.12],[30,25,0,0,.08],[215,45,0,-.18,.1]],curve:'lift the black point (drag the bottom-left point straight up) for a soft matte base, and keep highlights just below pure white',
+    hsl:['Greens: saturation −25%, luminance +15%','Oranges: luminance +10%','Blues: saturation −15%, luminance +10%'],
+    tip:'Airy looks fall apart if highlights clip. Watch the sky and white clothing as you raise exposure.'},
+  mirror:{name:'Mirror reflection',M:.47,C:.22,S:.3,W:-.04,hl:-.5,sh:.38,fade:0,vig:.12,clar:.3,split:[[205,.12],[40,.05]],
+    bands:[[110,50,-8,-.15,-.05],[215,50,0,-.22,-.12],[60,25,0,-.15,0]],
+    curve:'a gentle S-curve for depth, keeping both ends untouched so the bright sky and dark rocks keep their detail',
+    hsl:['Blues: saturation −20%, luminance −10 to −15%, for moody, dramatic clouds','Greens: hue slightly toward yellow, saturation −15%, so foliage looks natural instead of neon','Yellows: saturation −15%'],
+    tip:'Real reflections are a little darker and softer than the scene they mirror. If yours came out as bright as the real thing, darken just the reflection half with a masked Curves layer, about −10%. Keep the waterline perfectly level, because a tilted reflection looks wrong right away.'},
+  light:{name:'Light play (glow)',M:.47,C:.23,S:.40,W:.12,hl:-.1,sh:-.2,fade:.02,vig:.32,split:[[265,.10],[38,.32]],
+    bands:[[40,35,0,0,.08],[235,60,0,-.18,0]],curve:'an S-curve with extra contrast in the upper half so the lit areas glow against deeper shadows',
+    hsl:['Oranges and yellows: luminance +10% so light catches','Blues and purples: saturation −15% in shadows'],
+    tip:'Use the Tone Brush to paint extra brightness where real light falls: hair, shoulders, rim light, reflections. Follow the direction the light came from.'},
+  cine:{name:'Cinematic teal and orange',M:.42,C:.21,S:.36,W:0,hl:-.3,sh:.05,fade:.03,vig:.32,split:[[190,.36],[30,.30]],
+    bands:[[210,50,-15,.08,0],[120,50,40,-.28,0],[30,25,0,.05,0]],curve:'a moderate S-curve with the black point lifted slightly',
+    hsl:['Blues and aquas: hue toward teal, saturation +10%','Greens: hue toward teal, saturation −25%','Oranges: keep skin natural, saturation +5%'],
+    tip:'Keep skin out of the teal. If faces go green, lower the shadow split-tone saturation.'},
+  film:{name:'Faded film',M:.48,C:.16,S:.30,W:.05,hl:-.25,sh:.15,fade:.11,vig:.2,split:[[200,.16],[45,.16]],
+    bands:[[115,45,-12,-.22,0],[0,25,0,-.1,0],[215,40,-10,0,0]],curve:'lift the black point noticeably and pull the white point down slightly for a washed, printed feel',
+    hsl:['Greens: hue toward yellow, saturation −20%','Reds: saturation −10%','Blues: hue toward teal'],
+    tip:'Film looks pair well with grain. Turn on Film grain under the creative touches.'},
+  sport:{name:'Crisp sports',M:.50,C:.24,S:.42,W:0,hl:-.3,sh:.22,fade:0,vig:.22,split:[[210,.08],[40,.06]],clar:.25,
+    bands:[[115,45,0,-.1,0]],curve:'a firm S-curve for punch',
+    hsl:['Team colors: raise saturation +10 to +15% on the jersey color only','Greens (field): saturation −10%','Oranges: keep skin near 0'],
+    tip:'Clarity brings out sweat, texture and motion. Keep it off faces with a mask if skin starts looking harsh.'},
+  bw:{name:'Dramatic black and white',M:.42,C:.27,S:0,W:0,hl:-.3,sh:-.05,fade:.02,vig:.38,split:[[0,0],[0,0]],bw:1,clar:.2,
+    bands:[[0,30,0,0,.12],[30,25,0,0,.15],[215,50,0,0,-.2],[115,45,0,0,-.1]],curve:'a strong S-curve: deep shadows, bright highlights, keep some detail in both ends',
+    hsl:['In the Black and White adjustment: Reds and Oranges +10 to +20% to brighten skin','Blues −20% to darken skies','Greens −10% to quiet backgrounds'],
+    tip:'Black and white is all about light. Pick frames with strong side light or shadow shapes.'}
+};
+const FX={
+  fxBlur:['Background blur','Duplicate the layer (Ctrl/Cmd+J). On the copy, add a Lens Blur or Gaussian Blur live filter (radius 12–30 px). Add a mask to the blurred copy and paint black over your subject with a soft brush so they stay sharp. Blur more the farther things are from the subject, and keep the ground near their feet only lightly blurred so it looks real.'],
+  fxOrbs:['Bokeh light orbs','Add a new pixel layer and set its blend mode to Screen. Pick a soft round brush (hardness 0–20%) and sample warm colors from the highlights. Dab circles of different sizes in the background, mostly behind and away from the face. Add a Gaussian Blur live filter (4–12 px) and lower the opacity to 40–70%.'],
+  fxFlare:['Sun flare / light leak','Add a new pixel layer with blend mode Screen. With a very large soft brush in peach or warm orange, paint one or two strokes from the corner where the light comes from. Lower the opacity to 30–50%. A flare on the wrong side of the frame looks fake, so match the real light.'],
+  fxGlow:['Soft glow','Duplicate the edited layer, add a Gaussian Blur (20–40 px), set the blend mode to Soft Light or Screen, and lower the opacity to 20–35%. Mask it off the eyes so they stay crisp.'],
+  fxHaze:['Golden haze','Add a new pixel layer filled with a pale warm color, set blend mode to Screen at 10–20% opacity, then use a gradient on its mask so the haze is strongest near the light source and fades out.'],
+  fxGrain:['Film grain','Add a Noise live filter (Add Noise) at about 3–6%, monochromatic, so you can adjust it later. Add grain last, after all other edits and any resizing.']
+};
+const vb=$('vibes');vb.innerHTML=Object.entries(VIBES).map(([k,v])=>`<button type="button" data-vibe="${k}" aria-pressed="${k==='natural'}">${v.name}</button>`).join('');
+const FIXES={white:'White clothing turned a color',skin:'Skin looks orange, red or gray',noise:'Photo is grainy or noisy',smooth:'Smooth skin',blue:'Jeans or blue clothing changed color',blown:'Bright areas lost detail',face:'Face is too dark',crushed:'Shadows are too black',busy:'Background is distracting',strong:'The look is too strong'};
+const fixOn=new Set();let whiteTint=null;
+$('fixes').innerHTML=Object.entries(FIXES).map(([k,v])=>`<button type="button" data-fix="${k}" aria-pressed="false">${v}</button>`).join('');
+$('faceClear').addEventListener('click',()=>{facePts=[];faceCache=null;traceMode=null;$('faceClick').setAttribute('aria-pressed','false');draw();});
+$('faceClick').addEventListener('click',()=>{if(traceMode!=='face'){facePts=[];faceCache=null;}traceMode=traceMode==='face'?null:'face';$('faceClick').setAttribute('aria-pressed',traceMode==='face');$('faceClick').textContent=traceMode==='face'?'Done clicking faces':'Click faces';$('faceNote').textContent=traceMode==='face'?'Click each face you want brighter, then press Done.':$('faceNote').textContent;document.querySelectorAll('[data-trace]').forEach(x=>x.setAttribute('aria-pressed','false'));$('cv').style.cursor=traceMode?'pointer':'crosshair';});
+$('fixes').addEventListener('click',e=>{const b=e.target.closest('[data-fix]');if(!b)return;const k=b.dataset.fix;
+  if(fixOn.has(k))fixOn.delete(k);else{fixOn.add(k);if(k==='strong'&&+$('amt').value>65){$('amt').value=65;$('amtv').textContent='65%';}}
+  b.setAttribute('aria-pressed',fixOn.has(k));$('faceBox').style.display=fixOn.has('face')?'block':'none';$('noiseBox').style.display=fixOn.has('noise')?'block':'none';$('smoothBox').style.display=fixOn.has('smooth')?'block':'none';draw();});
+let mix={natural:100};
+const NUM=['M','C','S','W','hl','sh','fade','vig','low','clar'];
+function getV(){
+  const ks=Object.keys(mix);
+  if(!$('combine').checked||ks.length<2)return VIBES[vibe];
+  const tot=ks.reduce((a,k)=>a+mix[k],0)||1,wts=ks.map(k=>mix[k]/tot),o={bands:[],hsl:[]};
+  NUM.forEach(n=>o[n]=ks.reduce((a,k,i)=>a+(VIBES[k][n]||0)*wts[i],0));
+  o.split=[0,1].map(j=>{let x=0,y=0;ks.forEach((k,i)=>{const[h,a]=VIBES[k].split[j];x+=Math.cos(h*Math.PI/180)*a*wts[i];y+=Math.sin(h*Math.PI/180)*a*wts[i];});
+    return[Math.round((Math.atan2(y,x)*180/Math.PI+360)%360),Math.hypot(x,y)];});
+  ks.forEach((k,i)=>(VIBES[k].bands||[]).forEach(([h,w,dh,ds,dl])=>o.bands.push([h,w,dh*wts[i],ds*wts[i],dl*wts[i]])));
+  const top=ks.slice().sort((a,b)=>mix[b]-mix[a]),lead=VIBES[top[0]];
+  o.bw=ks.reduce((a,k,i)=>a+(VIBES[k].bw?wts[i]:0),0)>.5;
+  o.shape=ks.some(k=>VIBES[k].shape);o.curve=lead.curve||(VIBES[top[1]]||{}).curve||'';
+  o.tip=lead.tip;o.name='Blend: '+top.map(k=>`${VIBES[k].name} ${Math.round(mix[k]/tot*100)}%`).join(' + ');
+  if(o.bw)o.hsl=lead.hsl;
+  return o;
+}
+const CH=[['Reds',0],['Yellows',60],['Greens',120],['Cyans',180],['Blues',240],['Magentas',300]];
+function hslText(bands){
+  const acc={};
+  bands.forEach(([h,w,dh,ds,dl])=>{let name;if(h>=12&&h<=48)name='Reds, orange range';else{let best=CH[0],bd=999;CH.forEach(c=>{let e=Math.abs(h-c[1]);if(e>180)e=360-e;if(e<bd){bd=e;best=c;}});name=best[0];}
+    const a=acc[name]||(acc[name]=[0,0,0]);a[0]+=dh;a[1]+=ds;a[2]+=dl;});
+  const sg2=(v,u)=>(v>=0?'+':'−')+Math.abs(Math.round(v))+u;
+  return Object.entries(acc).map(([n,[dh,ds,dl]])=>{const parts=[];if(Math.abs(dh)>=2)parts.push('hue '+sg2(dh,'°'));if(Math.abs(ds)>=.03)parts.push('saturation '+sg2(ds*100,'%'));if(Math.abs(dl)>=.03)parts.push('luminance '+sg2(dl*100,'%'));
+    if(!parts.length)return null;
+    return n==='Reds, orange range'?`Orange tones (skin, autumn leaves, warm light): click the Reds circle, then drag its range on the color wheel toward orange (or use the picker on an orange area). Set ${parts.join(', ')}.`:`${n}: ${parts.join(', ')}.`;}).filter(Boolean);
+}
+function renderMix(){
+  const on=$('combine').checked,ks=Object.keys(mix);
+  vb.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',on?String(b.dataset.vibe in mix):String(b.dataset.vibe===vibe)));
+  $('mix').innerHTML=on?(ks.length<2?'<p class="note" style="margin:0 0 6px">Tap one or two more looks to blend them in.</p>':'')+ks.map(k=>`<div class="mixrow"><b>${esc(VIBES[k].name)}</b><input type="range" min="5" max="100" value="${mix[k]}" data-mix="${k}" aria-label="${esc(VIBES[k].name)} amount"><span>${mix[k]}</span></div>`).join(''):'';
+}
+let traceMode=null,vibe='natural',base=null,stats=null,focus={x:.5,y:.45},showBefore=false,raf=0;
+
+async function openStudio(p){
+  if(p.savedRec&&!p.saved){const r=p.savedRec;p.savedRec=null;try{p.saved=await unpackSnap(r.saved);p.smart=r.smart?Float32Array.from(r.smart,v=>v/255):null;p.savedW=r.savedW;p.savedH=r.savedH;}catch(e){p.saved=null;}}
+  if(current&&current!==p&&base){markDirty(current);current.saved=snap();current.smart=smartFor===base?smart:null;current.savedW=base.width;current.savedH=base.height;}
+  current=p;$('studio').style.display='block';
+  $('studioName').textContent=p.name+(p.raw?' · showing the preview stored inside the RAW file':'');
+  try{
+    const bmp=await decode(p.file);const c=toCanvas(bmp,1400,p.rot);bmp.close();
+    base=c.getContext('2d').getImageData(0,0,c.width,c.height);stats=analyze(c);focus={x:stats.fx,y:stats.fy};userLight=null;parts=[];partVer++;clickGrid=null;updParts();facePts=[];faceCache=null;objs=[];objCur=-1;objVer++;fillCache=null;renderObjs();resetTrace(c.width,c.height);
+    $('cv').width=c.width;$('cv').height=c.height;
+  }catch(e){$('studioName').textContent='That file could not be opened for a preview.';return;}
+  $('studio').scrollIntoView({behavior:'smooth',block:'start'});
+  if(p.saved&&p.savedW===base.width&&p.savedH===base.height){ // reopening a photo you already worked on: everything comes back
+    smart=p.smart;smartFor=p.smart?base:null;restore(p.saved);hist=[p.saved];redoS=[];undoBtns();
+    $('smartNote').textContent='Your earlier edits on this photo are back.';if(!p.smart)findSubject();return;}
+  applySession();draw();
+  smart=null;smartFor=null;findSubject();
+  hist=[];redoS=[];cvVer++;setTimeout(()=>{hist=[snap()];undoBtns();},50);
+}
+function params(){
+  const v=getV(),k=+$('amt').value/100,s=stats,wm=+$('warmth').value/100*.6;
+  if(v.natural){const e=Math.abs(.46-s.mean)>.1?Math.max(-1,Math.min(1,Math.log2(.46/Math.max(s.mean,.03))*.5)):0;
+    return{low:0,exp:e*k,con:0,sat:0,temp:wm,hl:(s.hi>.008?-.3:0)*k,sh:(s.mean<.3?.2:0)*k,fade:0,vig:0,clar:0,split:[[0,0],[0,0]],bw:false,bands:[]};}
+  const exp=Math.max(-2,Math.min(2,Math.log2(v.M/Math.max(s.mean,.03))*.8));
+  const con=Math.max(-.6,Math.min(.8,(v.C-s.std)/Math.max(s.std,.05)));
+  const sat=v.bw?-1:Math.max(-.8,Math.min(1,(v.S-s.sat)/Math.max(s.sat,.05)));
+  const temp=Math.max(-1,Math.min(1,(v.W-s.warm)*4*k+wm));
+  return{exp:exp*k,con:con*k,sat:v.bw?-1:sat*k,temp:temp,hl:v.hl*k,sh:v.sh*k,fade:v.fade*k,vig:v.vig*k,clar:(v.clar||0)*k,
+    low:(v.low||0)*k,split:v.split.map(([h,a])=>[h,a*k]),bw:!!v.bw,bands:(v.bands||[]).map(([h,w,dh,ds,dl])=>[h,w,dh*k,ds*k,dl*k])};
+}
+const LIN=new Float32Array(256).map((_,i)=>{const c=i/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;}),SRGB=new Float32Array(4096).map((_,i)=>{const c=i/4095;return c<=.0031308?c*12.92:1.055*c**(1/2.4)-.055;});
+const hueRGB=h=>{const f=n=>{const q=(n+h/30)%12;return .5-.5*Math.max(-1,Math.min(q-3,9-q,1));};return[f(0)-.5,f(8)-.5,f(4)-.5];};
+function blurData(src,W,H,k){
+  const a=document.createElement('canvas');a.width=W;a.height=H;a.getContext('2d').putImageData(src,0,0);
+  let cur=a,cw=W,ch=H;const sizes=[];
+  while(W/cw<k){cw=Math.max(1,Math.round(cw/2));ch=Math.max(1,Math.round(ch/2));const c=document.createElement('canvas');c.width=cw;c.height=ch;const cx=c.getContext('2d');cx.imageSmoothingQuality='high';cx.drawImage(cur,0,0,cw,ch);sizes.push(cur);cur=c;}
+  while(sizes.length){const t=sizes.pop();const c=document.createElement('canvas');c.width=t.width;c.height=t.height;const cx=c.getContext('2d');cx.imageSmoothingQuality='high';cx.drawImage(cur,0,0,t.width,t.height);cur=c;}
+  return cur.getContext('2d').getImageData(0,0,W,H);
+}
+function sep1(m,w,h,r,mode){ // mode: 'max' grow, 'min' shrink, 'avg' soften
+  const pass=(src,horiz)=>{const o=new Float32Array(src.length);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){let v=mode==='min'?1:0,n=0;
+      for(let d=-r;d<=r;d++){const xx=horiz?x+d:x,yy=horiz?y:y+d;if(xx<0||xx>=w||yy<0||yy>=h)continue;const q=src[yy*w+xx];
+        if(mode==='max'){if(q>v)v=q;}else if(mode==='min'){if(q<v)v=q;}else{v+=q;n++;}}
+      o[y*w+x]=mode==='avg'?v/n:v;}return o;};
+  return r<1?m:pass(pass(m,true),false);}
+let maskCache=null,userVer=0,addC=null,eraC=null,userUsed=false,shpCache=null,featherCache=null,elems={},shpUsed=false;
+const ELEM={
+  'Eyes':{r:.8,f:.9,t:2,lift:.06,sat:.28,whites:.08,con:.12},
+  'Engagement ring':{r:.6,f:1.1,t:0,lift:.05,con:.3,sparkle:1},
+  'Jewelry':{r:.6,f:1,t:0,lift:.04,con:.22,sparkle:1},
+  'Sunset or sky':{r:1,f:0,t:4,sat:.38,warm:.28,con:.18,glow:.3},
+  'Flowers or bouquet':{r:1,f:.5,t:3,lift:.04,sat:.3,con:.08},
+  'Hair':{r:1.2,f:.7,t:4,shine:.1,con:.08},
+  'Lips and smile':{r:.8,f:.4,t:5,lift:.02,sat:.12,whites:.05},
+  'Lace and clothing details':{r:1,f:.8,t:3,con:.1},
+  'Hands':{r:.8,f:.4,t:6},
+  'Jersey and number':{r:1,f:.9,t:2,sat:.2,con:.12},
+  'Ball or equipment':{r:1,f:.8,t:2,con:.12},
+  'Other detail':{r:1,f:.6,t:4,con:.1,sat:.08}};
+function resetTrace(W,H){refC=document.createElement('canvas');refC.width=W;refC.height=H;refUsed=false;addC=document.createElement('canvas');eraC=document.createElement('canvas');addC.width=eraC.width=W;addC.height=eraC.height=H;userUsed=false;userVer++;maskCache=null;resetSharp(W,H);}
+function resetSharp(){elems={};shpUsed=false;shpCache=null;renderElems();}
+function elemCanvas(n){if(!elems[n]){const c=document.createElement('canvas');c.width=$('cv').width;c.height=$('cv').height;elems[n]={c,amt:70};renderElems();}return elems[n].c;}
+function renderElems(){const ks=Object.keys(elems);shpUsed=ks.length>0;$('elemList').innerHTML=ks.map(n=>`<div class="el"><b>${esc(n)}</b><label>Strength <input type="range" min="10" max="150" value="${elems[n].amt}" data-amt="${esc(n)}" aria-label="${esc(n)} strength"></label><button type="button" data-del="${esc(n)}">Remove</button></div>`).join('');}
+function sharpMap(W,H){const ks=Object.keys(elems);if(!ks.length)return null;const key=userVer+ks.map(k=>k+elems[k].amt).join();if(shpCache&&shpCache.v===key)return shpCache;
+  const m=new Float32Array(W*H),lf=new Float32Array(W*H);const per=[];for(const k of ks){const d=elems[k].c.getContext('2d').getImageData(0,0,W,H).data,a=elems[k].amt/100,l=(ELEM[k].lift||0)*a,am=new Float32Array(W*H);for(let i=0;i<W*H;i++){const v=d[i*4+3]/255;if(v){am[i]=v;m[i]=Math.max(m[i],v*a*ELEM[k].f/.7);lf[i]=Math.max(lf[i],v*l);}}per.push({k,a,am});}
+  shpCache={v:key,m,lf,per};return shpCache;}
+function feather(M,W,H,f){
+  const key=[f,maskCache&&maskCache.key].join();if(featherCache&&featherCache.key===key)return featherCache.m;
+  const C=8,gw=Math.ceil(W/C),gh=Math.ceil(H/C),g=new Float32Array(gw*gh),n=new Float32Array(gw*gh);
+  for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2){const c=((y/C)|0)*gw+((x/C)|0);g[c]+=M[y*W+x];n[c]++;}
+  for(let i=0;i<g.length;i++)g[i]/=n[i]||1;
+  const r=Math.max(1,Math.round(f/100*Math.min(gw,gh)*.09));
+  let h=sep1(g,gw,gh,Math.ceil(r/2),'max');h=sep1(sep1(h,gw,gh,r,'avg'),gw,gh,r,'avg');
+  const out=new Float32Array(W*H);
+  for(let y=0;y<H;y++){const gy=Math.min(gh-1.001,Math.max(0,y/C-.5)),y0=gy|0,fy=gy-y0;for(let x=0;x<W;x++){const gx=Math.min(gw-1.001,Math.max(0,x/C-.5)),x0=gx|0,fx=gx-x0,i=y0*gw+x0;
+    out[y*W+x]=Math.max(M[y*W+x],(h[i]*(1-fx)+h[i+1]*fx)*(1-fy)+(h[i+gw]*(1-fx)+h[i+gw+1]*fx)*fy);}}
+  featherCache={key,m:out};return out;}
+let smart=null,smartFor=null,smartBusy=false,ortSession=null,refC=null,refUsed=false;
+function boxBlur(src,W,H,r){ // fast box filter using a summed-area table
+  const I=new Float64Array((W+1)*(H+1)),o=new Float32Array(W*H);
+  for(let y=0;y<H;y++){let row=0;for(let x=0;x<W;x++){row+=src[y*W+x];I[(y+1)*(W+1)+x+1]=I[y*(W+1)+x+1]+row;}}
+  for(let y=0;y<H;y++){const y0=Math.max(0,y-r),y1=Math.min(H,y+r+1);for(let x=0;x<W;x++){const x0=Math.max(0,x-r),x1=Math.min(W,x+r+1);
+    o[y*W+x]=(I[y1*(W+1)+x1]-I[y0*(W+1)+x1]-I[y1*(W+1)+x0]+I[y0*(W+1)+x0])/((y1-y0)*(x1-x0));}}
+  return o;}
+function guided(p,W,H,r,eps){ // edge-aware refinement: the outline snaps to real edges in the photo (hair, boots, fingers)
+  const d=base.data,I=new Float32Array(W*H);for(let i=0;i<W*H;i++)I[i]=(.2126*d[i*4]+.7152*d[i*4+1]+.0722*d[i*4+2])/255;
+  const mI=boxBlur(I,W,H,r),mp=boxBlur(p,W,H,r),II=new Float32Array(W*H),Ip=new Float32Array(W*H);for(let i=0;i<W*H;i++){II[i]=I[i]*I[i];Ip[i]=I[i]*p[i];}
+  const cII=boxBlur(II,W,H,r),cIp=boxBlur(Ip,W,H,r),a=new Float32Array(W*H),b=new Float32Array(W*H);
+  for(let i=0;i<W*H;i++){const v=cII[i]-mI[i]*mI[i],c=cIp[i]-mI[i]*mp[i];a[i]=c/(v+eps);b[i]=mp[i]-a[i]*mI[i];}
+  const ma=boxBlur(a,W,H,r),mb=boxBlur(b,W,H,r),q=new Float32Array(W*H);for(let i=0;i<W*H;i++)q[i]=Math.min(1,Math.max(0,ma[i]*I[i]+mb[i]));return q;}
+function colorMatte(p,W,H,r){ // for fine detail: is each pixel closer in color to the subject nearby, or to the background nearby?
+  const d=base.data,ch=[0,1,2].map(c=>{const a=new Float32Array(W*H);for(let i=0;i<W*H;i++)a[i]=d[i*4+c];return a;});
+  const fp=boxBlur(p,W,H,r),bp=new Float32Array(W*H);for(let i=0;i<W*H;i++)bp[i]=1-fp[i];
+  const fm=ch.map(a=>{const t=new Float32Array(W*H);for(let i=0;i<W*H;i++)t[i]=a[i]*p[i];return boxBlur(t,W,H,r);}),bm=ch.map(a=>{const t=new Float32Array(W*H);for(let i=0;i<W*H;i++)t[i]=a[i]*(1-p[i]);return boxBlur(t,W,H,r);});
+  const o=new Float32Array(W*H);
+  for(let i=0;i<W*H;i++){if(fp[i]<.02){o[i]=0;continue;}if(bp[i]<.02){o[i]=1;continue;}let df=0,db=0;
+    for(let c=0;c<3;c++){const v=ch[c][i],f=fm[c][i]/fp[i],g=bm[c][i]/bp[i];df+=(v-f)**2;db+=(v-g)**2;}
+    df=Math.sqrt(df);db=Math.sqrt(db);o[i]=db/(df+db+1e-6);o[i]=Math.min(1,Math.max(0,(o[i]-.3)/.4));}
+  return o;}
+function fillHoles(m,W,H){ // fill gaps fully surrounded by the subject (a shadow on a boot, the space between clasped fingers stays open if it reaches the background)
+  const C=4,gw=Math.ceil(W/C),gh=Math.ceil(H/C),g=new Uint8Array(gw*gh);
+  for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2)if(m[y*W+x]>.5)g[((y/C)|0)*gw+((x/C)|0)]=1;
+  const seen=new Uint8Array(gw*gh),st=[];for(let x=0;x<gw;x++)st.push(x,(gh-1)*gw+x);for(let y=0;y<gh;y++)st.push(y*gw,y*gw+gw-1);
+  while(st.length){const i=st.pop();if(seen[i]||g[i])continue;seen[i]=1;const x=i%gw,y=(i/gw)|0;if(x>0)st.push(i-1);if(x<gw-1)st.push(i+1);if(y>0)st.push(i-gw);if(y<gh-1)st.push(i+gw);}
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const c=((y/C)|0)*gw+((x/C)|0);if(!g[c]&&!seen[c])m[y*W+x]=1;}
+  return m;}
+function loadOrt(){return window.ort?Promise.resolve():new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='ort/ort.wasm.min.js';sc.onload=res;sc.onerror=rej;document.head.appendChild(sc);});}
+async function findSubject(){ // a small subject-finding model that runs entirely in this browser: nothing is uploaded
+  if(!base||smartBusy)return;const b=base,W=b.width,H=b.height;smartBusy=true;$('smartNote').textContent='Finding your subject…';
+  try{
+    await loadOrt();
+    if(!ortSession){const here=location.href.replace(/[#?].*$/,'').replace(/[^/]*$/,'');ort.env.wasm.wasmPaths=here+'ort/';ort.env.wasm.numThreads=1;ort.env.wasm.proxy=false;
+      ortSession=await ort.InferenceSession.create('models/u2netp.onnx',{executionProviders:['wasm'],graphOptimizationLevel:'all'});}
+    const S=320,c=document.createElement('canvas');c.width=c.height=S;const cx=c.getContext('2d',{willReadFrequently:true}),src=document.createElement('canvas');src.width=W;src.height=H;src.getContext('2d').putImageData(b,0,0);
+    cx.drawImage(src,0,0,S,S);const d=cx.getImageData(0,0,S,S).data,inp=new Float32Array(3*S*S),mean=[.485,.456,.406],sd=[.229,.224,.225];
+    for(let i=0;i<S*S;i++)for(let k=0;k<3;k++)inp[k*S*S+i]=(d[i*4+k]/255-mean[k])/sd[k];
+    const out=await ortSession.run({[ortSession.inputNames[0]]:new ort.Tensor('float32',inp,[1,3,S,S])}),pr=out[ortSession.outputNames[0]].data;
+    let mn=1e9,mx=-1e9;for(let i=0;i<S*S;i++){if(pr[i]<mn)mn=pr[i];if(pr[i]>mx)mx=pr[i];}
+    const g=cx.createImageData(S,S);for(let i=0;i<S*S;i++){const v=(pr[i]-mn)/(mx-mn||1)*255;g.data[i*4]=g.data[i*4+1]=g.data[i*4+2]=v;g.data[i*4+3]=255;}
+    cx.putImageData(g,0,0);const up=document.createElement('canvas');up.width=W;up.height=H;const ux=up.getContext('2d',{willReadFrequently:true});ux.imageSmoothingQuality='high';ux.drawImage(c,0,0,W,H);
+    const ud=ux.getImageData(0,0,W,H).data;let m=new Float32Array(W*H);for(let i=0;i<W*H;i++){const v=ud[i*4]/255;m[i]=v<=.2?0:v>=.6?1:(v-.2)/.4;}
+    {let area=0;for(let i=0;i<W*H;i+=7)if(m[i]>.5)area++;if(area*7<W*H*.006)m.fill(0);} // a tiny speck is not a subject (scenery photos)
+    m=fillHoles(m,W,H);const gq=guided(m,W,H,Math.max(3,Math.round(W/300)),.0015);for(let i=0;i<W*H;i++){const v=gq[i];m[i]=v<=.3?0:v>=.6?1:(v-.3)/.3;}
+    if(base===b){smart=m;smartFor=b;maskCache=null;softCache=null;faceCache=null;$('smartNote').textContent='Subject found automatically. Click to add anything it missed, Alt/Option+click to remove extra.';draw();if(current)markDirty(current);}
+  }catch(e){$('smartNote').textContent='The smart subject finder couldn\'t run in this browser, so clicking and the basic finder are being used.';}
+  smartBusy=false;
+}
+let parts=[],partVer=0,flashUntil=0,clickGrid=null;
+function gridFor(){ // 4px cells: mean color and edge strength, computed once per photo
+  const W=base.width,H=base.height;if(clickGrid&&clickGrid.W===W&&clickGrid.H===H&&clickGrid.b===base)return clickGrid;
+  const C=4,gw=Math.ceil(W/C),gh=Math.ceil(H/C),col=new Float32Array(gw*gh*3),n=new Float32Array(gw*gh),d=base.data;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const p=(y*W+x)*4,c=((y/C)|0)*gw+((x/C)|0);col[c*3]+=d[p];col[c*3+1]+=d[p+1];col[c*3+2]+=d[p+2];n[c]++;}
+  for(let i=0;i<gw*gh;i++){col[i*3]/=n[i];col[i*3+1]/=n[i];col[i*3+2]/=n[i];}
+  // smooth cell colors slightly so texture (denim, hair, fabric) reads as one area
+  const sm=new Float32Array(col.length);for(let y=0;y<gh;y++)for(let x=0;x<gw;x++){let k=0;const a=[0,0,0];for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=gw||yy>=gh)continue;const j=yy*gw+xx;a[0]+=col[j*3];a[1]+=col[j*3+1];a[2]+=col[j*3+2];k++;}const i=y*gw+x;sm[i*3]=a[0]/k;sm[i*3+1]=a[1]/k;sm[i*3+2]=a[2]/k;}
+  clickGrid={W,H,b:base,C,gw,gh,col:sm};return clickGrid;
+}
+function growRegion(pt,sens){
+  const G=gridFor(),{gw,gh,col}=G,start=Math.min(gh-1,(pt.y*gh)|0)*gw+Math.min(gw-1,(pt.x*gw)|0);
+  const dist=(i,r,g,b)=>Math.sqrt((col[i*3]-r)**2+(col[i*3+1]-g)**2*1.3+(col[i*3+2]-b)**2);
+  const T=8+sens*.4,Tl=T*.5,inR=new Uint8Array(gw*gh),q=[start];inR[start]=1;
+  let sr=0,sg=0,sb=0,cnt=0;const cap=gw*gh*.6;
+  // seed color from a small patch around the click
+  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const xx=start%gw+dx,yy=((start/gw)|0)+dy;if(xx>=0&&yy>=0&&xx<gw&&yy<gh){const j=yy*gw+xx;sr+=col[j*3];sg+=col[j*3+1];sb+=col[j*3+2];cnt++;}}
+  let mr=sr/cnt,mg=sg/cnt,mb=sb/cnt,size=1;
+  let qi=0;while(qi<q.length&&size<cap){const j=q[qi++],x=j%gw,y=(j/gw)|0;
+    for(const k of[x>0?j-1:-1,x<gw-1?j+1:-1,y>0?j-gw:-1,y<gh-1?j+gw:-1]){if(k<0||inR[k])continue;
+      if(dist(k,mr,mg,mb)<T&&dist(k,col[j*3],col[j*3+1],col[j*3+2])<Tl){inR[k]=1;q.push(k);size++;
+        if(size<400){mr+=(col[k*3]-mr)/size;mg+=(col[k*3+1]-mg)/size;mb+=(col[k*3+2]-mb)/size;}}}}
+  let m=Float32Array.from(inR);
+  m=sep1(sep1(m,gw,gh,2,'max'),gw,gh,2,'min'); // close small gaps (buttons, eyes, shadows in folds)
+  { // fill holes fully enclosed by the region
+    const seen=new Uint8Array(gw*gh),st=[];for(let x=0;x<gw;x++)st.push(x,(gh-1)*gw+x);for(let y=0;y<gh;y++)st.push(y*gw,y*gw+gw-1);
+    while(st.length){const i=st.pop();if(seen[i]||m[i]>=.5)continue;seen[i]=1;const x=i%gw,y=(i/gw)|0;if(x>0)st.push(i-1);if(x<gw-1)st.push(i+1);if(y>0)st.push(i-gw);if(y<gh-1)st.push(i+gw);}
+    for(let i=0;i<m.length;i++)if(!seen[i])m[i]=1;}
+  return m;
+}
+function partsMask(W,H){
+  const G=gridFor(),{gw,gh,C}=G;let g=new Float32Array(gw*gh);
+  for(const p of parts)for(let i=0;i<g.length;i++){if(p.add)g[i]=Math.max(g[i],p.m[i]);else g[i]*=1-p.m[i];}
+  g=sep1(g,gw,gh,1,'avg');
+  const full=new Float32Array(W*H);
+  for(let y=0;y<H;y++){const gy=Math.min(gh-1.001,Math.max(0,y/C-.5)),y0=gy|0,fy=gy-y0;
+    for(let x=0;x<W;x++){const gx=Math.min(gw-1.001,Math.max(0,x/C-.5)),x0=gx|0,fx=gx-x0,i=y0*gw+x0;
+      const v=(g[i]*(1-fx)+g[i+1]*fx)*(1-fy)+(g[i+gw]*(1-fx)+g[i+gw+1]*fx)*fy;full[y*W+x]=Math.min(1,Math.max(0,(v-.3)*2.5));}}
+  return full;
+}
+function partsSplit(W,H){ // separate full-size masks for clicked additions and removals
+  const G=gridFor(),{gw,gh,C}=G;let ga=new Float32Array(gw*gh),gr=new Float32Array(gw*gh);
+  for(const p of parts)for(let i=0;i<ga.length;i++){if(p.add){ga[i]=Math.max(ga[i],p.m[i]);gr[i]*=1-p.m[i];}else{gr[i]=Math.max(gr[i],p.m[i]);ga[i]*=1-p.m[i];}}
+  ga=sep1(ga,gw,gh,1,'avg');gr=sep1(gr,gw,gh,1,'avg');const add=new Float32Array(W*H),rem=new Float32Array(W*H);
+  for(let y=0;y<H;y++){const gy=Math.min(gh-1.001,Math.max(0,y/C-.5)),y0=gy|0,fy=gy-y0;for(let x=0;x<W;x++){const gx=Math.min(gw-1.001,Math.max(0,x/C-.5)),x0=gx|0,fx=gx-x0,i=y0*gw+x0;
+    const bl=a=>(a[i]*(1-fx)+a[i+1]*fx)*(1-fy)+(a[i+gw]*(1-fx)+a[i+gw+1]*fx)*fy;add[y*W+x]=Math.min(1,Math.max(0,(bl(ga)-.3)*2.5));rem[y*W+x]=Math.min(1,Math.max(0,(bl(gr)-.3)*2.5));}}
+  return{add,rem};}
+function subjectMask(W,H){
+  const size=+$('maskSize').value,only=$('onlyTrace').checked&&userUsed;
+  const useSmart=smart&&smartFor===base&&smart.length===W*H;
+  const key=[focus.x.toFixed(3),focus.y.toFixed(3),W,H,size,userVer,only,partVer,useSmart,refUsed].join();
+  if(maskCache&&maskCache.key===key)return maskCache.m;
+  let full=new Float32Array(W*H);
+  if(useSmart&&!only){full=Float32Array.from(smart);}
+  else if(!only){
+    const d=base.data,C=8,gw=Math.ceil(W/C),gh=Math.ceil(H/C),e=new Float32Array(gw*gh),cnt=new Float32Array(gw*gh),col=new Float32Array(gw*gh*3);
+    const L=i=>.2126*d[i]+.7152*d[i+1]+.0722*d[i+2];
+    for(let y=1;y<H-1;y+=2)for(let x=1;x<W-1;x+=2){const i=(y*W+x)*4,v=Math.abs(4*L(i)-L(i-4)-L(i+4)-L(i-W*4)-L(i+W*4)),c=((y/C)|0)*gw+((x/C)|0);
+      e[c]+=v;cnt[c]++;col[c*3]+=d[i];col[c*3+1]+=d[i+1];col[c*3+2]+=d[i+2];}
+    for(let i=0;i<e.length;i++){const k=cnt[i]||1;e[i]/=k;col[i*3]/=k;col[i*3+1]/=k;col[i*3+2]/=k;}
+    const srt=Float32Array.from(e).sort(),p95=srt[Math.floor(srt.length*.95)]||1,md=Math.min(gw,gh);
+    // 1) color: the frame's edges are almost always background, so anything colored like them (barn wood, grass, sky) leans background
+    const bord=[],be=[];for(let y=0;y<gh;y++)for(let x=0;x<gw;x++)if(x<2||y<2||x>=gw-2||y>=gh-2){const i=y*gw+x;bord.push([col[i*3],col[i*3+1],col[i*3+2]]);be.push(e[i]);}
+    const step=Math.max(1,Math.floor(bord.length/300)),bs=bord.filter((_,i)=>i%step===0);
+    const sal=new Float32Array(gw*gh);for(let i=0;i<sal.length;i++){let mn=1e9;const r=col[i*3],g=col[i*3+1],b=col[i*3+2];for(const q of bs){const dd=(r-q[0])**2+(g-q[1])**2*1.2+(b-q[2])**2;if(dd<mn)mn=dd;}sal[i]=Math.min(1,Math.max(0,(Math.sqrt(mn)-14)/36));}
+    // 2) sharpness: counts only when the background itself is soft (bokeh), not when it's textured like boards or leaves
+    be.sort((p,q)=>p-q);const bgE=be[Math.floor(be.length*.85)]||0,sw=Math.min(1,Math.max(0,1-bgE/p95*1.6));
+    let m=e.map((v,i)=>{const dd=Math.hypot(i%gw-focus.x*gw,((i/gw)|0)-focus.y*gh)/md,sh=Math.min(1,v/p95)*sw,r=Math.max(sal[i],sh)*Math.exp(-((dd/.9)**2));return r>.3?1:0;});
+    m=sep1(sep1(m,gw,gh,1,'min'),gw,gh,1,'max').map(v=>v>.5?1:0); // drop thin lines like board gaps or fence wires
+    { // keep only the connected area around the subject: drop stray bits elsewhere in the frame
+      const fc=Math.min(gh-1,(focus.y*gh)|0)*gw+Math.min(gw-1,(focus.x*gw)|0);let start=-1,bd=1e9;
+      for(let i=0;i<m.length;i++)if(m[i]){const dd=Math.hypot(i%gw-fc%gw,((i/gw)|0)-((fc/gw)|0));if(dd<bd){bd=dd;start=i;}}
+      if(start>=0){const keep=new Uint8Array(m.length),q=[start];keep[start]=1;
+        while(q.length){const j=q.pop(),x=j%gw,y=(j/gw)|0;for(const k of[x>0?j-1:-1,x<gw-1?j+1:-1,y>0?j-gw:-1,y<gh-1?j+gw:-1])if(k>=0&&m[k]&&!keep[k]){keep[k]=1;q.push(k);}}
+        // also keep other sizable pieces close by (a hand or a second person)
+        m=m.map((v,i)=>v&&(keep[i]||Math.hypot(i%gw-fc%gw,((i/gw)|0)-((fc/gw)|0))<md*.35)?1:0);}
+    }
+    // close small gaps (smooth skin between eyes, hair, mouth) without spreading outward much
+    const R=Math.max(1,Math.round(md*.035));
+    m=sep1(sep1(m,gw,gh,R,'max'),gw,gh,R,'min');
+    { // fill across the body: smooth areas between the subject's left/right and top/bottom edges (plain shirts, dresses)
+      const f=Float32Array.from(m);
+      for(let y=0;y<gh;y++){let a=-1,b=-1;for(let x=0;x<gw;x++)if(m[y*gw+x]>=.5){if(a<0)a=x;b=x;}if(a>=0&&b-a<gw*.45)for(let x=a;x<=b;x++)f[y*gw+x]=1;}
+      for(let x=0;x<gw;x++){let a=-1,b=-1;for(let y=0;y<gh;y++)if(m[y*gw+x]>=.5){if(a<0)a=y;b=y;}if(a>=0&&b-a<gh*.6)for(let y=a;y<=b;y++)f[y*gw+x]=1;}
+      m=f;
+    }
+    { // fill enclosed holes: a plain white shirt between face, hands and jeans has little texture but is still the subject
+      const seen=new Uint8Array(gw*gh),q=[];
+      for(let x=0;x<gw;x++){q.push(x,(gh-1)*gw+x);}for(let y=0;y<gh;y++){q.push(y*gw,y*gw+gw-1);}
+      while(q.length){const i=q.pop();if(seen[i]||m[i]>=.5)continue;seen[i]=1;const x=i%gw,y=(i/gw)|0;
+        if(x>0)q.push(i-1);if(x<gw-1)q.push(i+1);if(y>0)q.push(i-gw);if(y<gh-1)q.push(i+gw);}
+      for(let i=0;i<m.length;i++)if(!seen[i]&&m[i]<.5)m[i]=1;
+    }
+    if(size>0)m=sep1(m,gw,gh,size,'max');else if(size<0)m=sep1(m,gw,gh,-size,'min');
+    m=sep1(m,gw,gh,1,'avg');
+    for(let y=0;y<H;y++){const gy=Math.min(gh-1.001,Math.max(0,y/C-.5)),y0=gy|0,fy=gy-y0;
+      for(let x=0;x<W;x++){const gx=Math.min(gw-1.001,Math.max(0,x/C-.5)),x0=gx|0,fx=gx-x0,i=y0*gw+x0;
+        const v=(m[i]*(1-fx)+m[i+1]*fx)*(1-fy)+(m[i+gw]*(1-fx)+m[i+gw+1]*fx)*fy;
+        full[y*W+x]=Math.min(1,Math.max(0,(v-.25)*2));}}
+  }
+  if(parts.length&&!only){ // clicks only ever add to or take away from the outline: they never replace it
+    const pa=partsSplit(W,H);for(let i=0;i<full.length;i++)full[i]=Math.max(full[i],pa.add[i])*(1-pa.rem[i]);}
+  if(userUsed||refUsed){ // brush fixes snap to real edges: inside and around each stroke, the outline is rebuilt from the photo's colors and edges
+    const ad=addC.getContext('2d').getImageData(0,0,W,H).data,ed=eraC.getContext('2d').getImageData(0,0,W,H).data,rd=refC.getContext('2d').getImageData(0,0,W,H).data;
+    const p=new Float32Array(W*H),zone=new Float32Array(W*H);
+    for(let i=0,q=3;i<W*H;i++,q+=4){const a=ad[q]/255,e=ed[q]/255;p[i]=Math.max(full[i],a)*(1-e);zone[i]=Math.max(a,e,rd[q]/255)>.02?1:0;}
+    const zr=Math.max(4,Math.round(+$('brush').value/100*Math.max(W,H)*.6)),zb=boxBlur(zone,W,H,zr);
+    const cm=colorMatte(p,W,H,Math.max(6,Math.round(W/90))),gq=guided(cm,W,H,Math.max(2,Math.round(W/450)),.0008);
+    for(let i=0,q=3;i<W*H;i++,q+=4){const zw=Math.min(1,zb[i]*3);if(!zw){continue;}const a=ad[q]/255,e=ed[q]/255;
+      let v=gq[i];v=Math.max(v,a>.85?1:0);if(e>.85)v=0;            // the middle of a stroke is always obeyed
+      full[i]=p[i]*(1-zw)+v*zw;}
+  }
+  maskCache={key,m:full};return full;
+}
+let objs=[],objCur=-1,objVer=0,fillCache=null;
+function objCanvas(){if(objCur<0||!objs[objCur]){const c=document.createElement('canvas');c.width=$('cv').width;c.height=$('cv').height;objs.push({name:'Object '+(objs.length+1),c});objCur=objs.length-1;renderObjs();}return objs[objCur].c;}
+function renderObjs(){$('objList').innerHTML=objs.map((o,i)=>`<div class="el"><b>${esc(o.name)}${i===objCur?' (painting)':''}</b><button type="button" data-osel="${i}">Paint more</button><button type="button" data-odel="${i}">Restore it</button></div>`).join('');}
+function objAlpha(o,W,H){const d=o.c.getContext('2d').getImageData(0,0,W,H).data,a=new Float32Array(W*H);for(let i=0;i<W*H;i++)a[i]=d[i*4+3]/255;return a;}
+function erasedBase(){
+  if(!objs.length)return base;
+  const W=base.width,H=base.height,key=objVer+','+W+','+H;if(fillCache&&fillCache.key===key)return fillCache.img;
+  const A=new Float32Array(W*H);objs.forEach(o=>{const a=objAlpha(o,W,H);for(let i=0;i<a.length;i++)if(a[i]>A[i])A[i]=a[i];});
+  for(let i=0;i<A.length;i++)A[i]=Math.min(1,A[i]*1.4);
+  // push-pull fill: average the surroundings inward at several scales, so the hole takes on nearby color and light
+  const sd=base.data,lv=[];let w=W,h=H,col=new Float32Array(W*H*3),wt=new Float32Array(W*H);
+  for(let i=0;i<W*H;i++){const k=1-A[i];wt[i]=k;col[i*3]=sd[i*4]*k;col[i*3+1]=sd[i*4+1]*k;col[i*3+2]=sd[i*4+2]*k;}
+  lv.push({w,h,col,wt});
+  while(w>1||h>1){const nw=Math.max(1,Math.ceil(w/2)),nh=Math.max(1,Math.ceil(h/2)),nc=new Float32Array(nw*nh*3),nwt=new Float32Array(nw*nh);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x,j=(y>>1)*nw+(x>>1);nwt[j]+=wt[i];nc[j*3]+=col[i*3];nc[j*3+1]+=col[i*3+1];nc[j*3+2]+=col[i*3+2];}
+    for(let j=0;j<nw*nh;j++){const q=nwt[j];if(q>1){nc[j*3]/=q;nc[j*3+1]/=q;nc[j*3+2]/=q;nwt[j]=1;}}
+    w=nw;h=nh;col=nc;wt=nwt;lv.push({w,h,col,wt});if(w*h<4)break;}
+  for(let l=lv.length-2;l>=0;l--){const F=lv[l],Cc=lv[l+1];
+    for(let y=0;y<F.h;y++)for(let x=0;x<F.w;x++){const i=y*F.w+x,q=F.wt[i];if(q>=1)continue;
+      const fx=Math.min(Cc.w-1,(x-.5)/2),fy=Math.min(Cc.h-1,(y-.5)/2),x0=Math.max(0,Math.floor(fx)),y0=Math.max(0,Math.floor(fy)),x1=Math.min(Cc.w-1,x0+1),y1=Math.min(Cc.h-1,y0+1),ax=Math.max(0,fx-x0),ay=Math.max(0,fy-y0);
+      for(let c=0;c<3;c++){const v=(Cc.col[(y0*Cc.w+x0)*3+c]*(1-ax)+Cc.col[(y0*Cc.w+x1)*3+c]*ax)*(1-ay)+(Cc.col[(y1*Cc.w+x0)*3+c]*(1-ax)+Cc.col[(y1*Cc.w+x1)*3+c]*ax)*ay;
+        F.col[i*3+c]=F.col[i*3+c]+v*(1-q);}F.wt[i]=1;}}
+  // add back texture borrowed from just beside the object, so the fill isn't a smooth smudge
+  const out=new ImageData(new Uint8ClampedArray(sd),W,H),od=out.data,bl=blurData(base,W,H,4).data,f=lv[0].col;
+  let x0=W,x1=0,y0=H,y1=0;for(let i=0;i<A.length;i++)if(A[i]>.05){const x=i%W,y=(i/W)|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
+  const bw=x1-x0+6,dx=x0-bw>=0?-bw:(x1+bw<W?bw:0);
+  for(let i=0;i<A.length;i++){const a=A[i];if(!a)continue;const x=i%W,y=(i/W)|0,sx=x+dx,si=y*W+sx,ok=dx&&sx>=0&&sx<W&&A[si]<.05;
+    for(let c=0;c<3;c++){const det=ok?(sd[si*4+c]-bl[si*4+c])*.8:0;od[i*4+c]=sd[i*4+c]*(1-a)+(f[i*3+c]+det)*a;}}
+  fillCache={key,img:out};return out;
+}
+function objInfo(o,W,H,M){
+  const a=objAlpha(o,W,H),d=base.data;let n=0,x0=W,x1=0,y0=H,y1=0;
+  for(let i=0;i<a.length;i++)if(a[i]>.3){n++;const x=i%W,y=(i/W)|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
+  if(!n)return null;
+  const pad=Math.round(Math.max(x1-x0,y1-y0)*.35+8),hist=new Float32Array(18);let tex=0,tn=0,sub=0,rn=0;
+  const L=i=>.2126*d[i*4]+.7152*d[i*4+1]+.0722*d[i*4+2];
+  for(let y=Math.max(1,y0-pad);y<Math.min(H-1,y1+pad);y+=2)for(let x=Math.max(1,x0-pad);x<Math.min(W-1,x1+pad);x+=2){const i=y*W+x;if(a[i]>.05)continue;
+    rn++;if(M&&M[i]>.5)sub++;const gx=L(i+1)-L(i-1),gy=L(i+W)-L(i-W),mg=Math.hypot(gx,gy);tex+=Math.abs(4*L(i)-L(i-1)-L(i+1)-L(i-W)-L(i+W));tn++;
+    if(mg>18){let an=Math.atan2(gy,gx)*180/Math.PI;an=(an+180)%180;hist[Math.min(17,(an/10)|0)]+=mg;}}
+  const ht=hist.reduce((p,q)=>p+q,0)||1,hp=Math.max(...hist)/ht,hb=hist.indexOf(Math.max(...hist))*10+5;
+  return{area:n/(W*H),texture:tex/(tn||1),lines:hp>.22&&ht/rn>3,lineDir:(hb>45&&hb<135)?'horizontal':'vertical',nearSubject:sub/(rn||1)>.15};
+}
+let facePts=[],faceCache=null,faceFound=false,faceCount=0,faceLift=0;
+function faceMask(W,H,M){
+  const key=[W,H,JSON.stringify(facePts),maskCache&&maskCache.key].join();
+  if(faceCache&&faceCache.key===key)return faceCache.m;
+  const d=base.data,C=8,gw=Math.ceil(W/C),gh=Math.ceil(H/C),sk=new Float32Array(gw*gh),n=new Float32Array(gw*gh),sub=new Float32Array(gw*gh);
+  for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2){const p=(y*W+x)*4,r=d[p],g=d[p+1],b=d[p+2],Y=.299*r+.587*g+.114*b,cb=128-.1687*r-.3313*g+.5*b,cr=128+.5*r-.4187*g-.0813*b,c=((y/C)|0)*gw+((x/C)|0);
+    n[c]++;if(Y>22&&cb>=72&&cb<=130&&cr>=134&&cr<=184&&r>b)sk[c]++;if(M)sub[c]+=M[y*W+x];}
+  const isS=new Uint8Array(gw*gh);for(let i=0;i<sk.length;i++){sk[i]/=n[i]||1;sub[i]/=n[i]||1;isS[i]=sk[i]>.35&&(!M||sub[i]>.35||facePts.length)?1:0;}
+  { // join fragments of one face (grain, freckles, shadows split it into pieces)
+    const f=sep1(sep1(Float32Array.from(isS),gw,gh,1,'max'),gw,gh,1,'min');for(let i=0;i<isS.length;i++)isS[i]=f[i]>.5?1:0;}
+  { // remove thin strands (wood grain along the subject's edge) so they can't connect to the face
+    const f=Float32Array.from(isS);let o2=sep1(sep1(f,gw,gh,1,'min'),gw,gh,1,'max');
+    if(!facePts.length)for(let i=0;i<isS.length;i++)isS[i]=o2[i]>.5?1:0;
+  }
+  // connected skin regions
+  const lab=new Int32Array(gw*gh).fill(-1),comps=[];
+  for(let i=0;i<isS.length;i++){if(!isS[i]||lab[i]>=0)continue;const q=[i],cells=[];lab[i]=comps.length;
+    while(q.length){const j=q.pop();cells.push(j);const x=j%gw,y=(j/gw)|0;for(const k of[x>0?j-1:-1,x<gw-1?j+1:-1,y>0?j-gw:-1,y<gh-1?j+gw:-1])if(k>=0&&isS[k]&&lab[k]<0){lab[k]=comps.length;q.push(k);}}
+    comps.push(cells);}
+  let picks=[];
+  if(facePts.length){ // faces you clicked: one area per click
+    for(const fp of facePts){const c=Math.min(gh-1,(fp.y*H/C)|0)*gw+Math.min(gw-1,(fp.x*W/C)|0);let pick=null,best=1e9;
+      comps.forEach(cs=>{if(cs.length>gw*gh*.12)return;for(const j of cs){const dd=Math.hypot(j%gw-c%gw,((j/gw)|0)-((c/gw)|0));if(dd<best){best=dd;pick=cs;}}});if(best>6)pick=null;
+      if(!pick){pick=[];const R=Math.round(Math.min(gw,gh)*.05);for(let y=-R;y<=R;y++)for(let x=-R;x<=R;x++){const xx=c%gw+x,yy=((c/gw)|0)+y;if(xx>=0&&yy>=0&&xx<gw&&yy<gh&&Math.hypot(x,y*1.2)<=R)pick.push(yy*gw+xx);}}
+      picks.push(pick);}}
+  else{ // automatic: every face-like skin area, not just the best one (couples, families, teams)
+    const sc=[];comps.forEach(cs=>{if(cs.length<3||cs.length>gw*gh*.12)return;let sy=0,ss=0,xs=[],ys=[];cs.forEach(j=>{sy+=(j/gw|0);ss+=M?sub[j]:1;xs.push(j%gw);ys.push(j/gw|0);});
+      const w=Math.max(...xs)-Math.min(...xs)+1,h=Math.max(...ys)-Math.min(...ys)+1,shape=Math.min(w,h)/Math.max(w,h),fill=cs.length/(w*h);
+      if(shape<.45||fill<.45)return; // faces are roundish and solid; arms and hands are long or scattered
+      sc.push([cs.length**.6*(.3+ss/cs.length)*(.4+shape),cs,M?ss/cs.length:1]);});
+    sc.sort((a,b)=>b[0]-a[0]);if(sc.length){const top=sc[0][0],big=Math.max(...sc.map(x=>x[1].length));picks=sc.filter(x=>x[0]>=top*.3&&x[1].length>=big*.25&&x[2]>.45).slice(0,12).map(x=>x[1]);}}
+  const pick=picks.length?picks.flat():null;faceCount=picks.length;
+  faceFound=!!pick;
+  let m=new Float32Array(gw*gh);if(pick)pick.forEach(j=>m[j]=1);
+  m=sep1(m,gw,gh,1,'max');m=sep1(sep1(m,gw,gh,2,'avg'),gw,gh,2,'avg');
+  const full=new Float32Array(W*H);
+  for(let y=0;y<H;y++){const gy=Math.min(gh-1.001,Math.max(0,y/C-.5)),y0=gy|0,fy=gy-y0;for(let x=0;x<W;x++){const gx=Math.min(gw-1.001,Math.max(0,x/C-.5)),x0=gx|0,fx=gx-x0,i=y0*gw+x0;
+    full[y*W+x]=Math.min(1,((m[i]*(1-fx)+m[i+1]*fx)*(1-fy)+(m[i+gw]*(1-fx)+m[i+gw+1]*fx)*fy)*1.15);}}
+  faceCache={key,m:full};return full;
+}
+let softCache=null;
+function softMask(M,W,H,tight){ // the subject outline with a smooth edge; wide for atmospheric effects, tight (no halo) for background darkening
+  const precise=smart&&smartFor===base;if((tight||precise)&&!(softCache&&softCache.src===M&&softCache.t)){const C=4,gw=Math.ceil(W/C),gh=Math.ceil(H/C);let g=new Float32Array(gw*gh);for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2){const c=((y/C)|0)*gw+((x/C)|0);g[c]+=M[y*W+x]/4;}
+    g=sep1(g,gw,gh,1,'avg');const T=new Float32Array(W*H);for(let y=0;y<H;y++){const gy=Math.min(gh-1.001,Math.max(0,y/C-.5)),y0=gy|0,fy=gy-y0;for(let x=0;x<W;x++){const gx=Math.min(gw-1.001,Math.max(0,x/C-.5)),x0=gx|0,fx=gx-x0,i=y0*gw+x0;T[y*W+x]=Math.max(M[y*W+x]*.7,(g[i]*(1-fx)+g[i+1]*fx)*(1-fy)+(g[i+gw]*(1-fx)+g[i+gw+1]*fx)*fy);}}
+    if(precise){softCache={src:M,m:M,t:1};return M;}
+    if(tight){softCache={src:M,m:T,t:1};return T;}}
+  if(softCache&&softCache.src===M)return softCache.m;
+  const C=8,gw=Math.ceil(W/C),gh=Math.ceil(H/C);let g=new Float32Array(gw*gh);
+  for(let y=0;y<H;y+=4)for(let x=0;x<W;x+=4){const c=((y/C)|0)*gw+((x/C)|0);g[c]=Math.max(g[c],M[y*W+x]);}
+  const r=Math.max(2,Math.round(Math.min(gw,gh)*.03));g=sep1(sep1(g,gw,gh,r,'avg'),gw,gh,r,'avg');const MS=new Float32Array(W*H);
+  for(let y=0;y<H;y++){const gy=Math.min(gh-1.001,Math.max(0,y/C-.5)),y0=gy|0,fy=gy-y0;for(let x=0;x<W;x++){const gx=Math.min(gw-1.001,Math.max(0,x/C-.5)),x0=gx|0,fx=gx-x0,i=y0*gw+x0;
+    MS[y*W+x]=Math.max(M[y*W+x],Math.min(1,((g[i]*(1-fx)+g[i+1]*fx)*(1-fy)+(g[i+gw]*(1-fx)+g[i+gw+1]*fx)*fy)*1.3));}}
+  softCache={src:M,m:MS,t:0};return MS;}
+let edgeCache=null;
+function edgeMask(M,W,H){ // the subject outline pulled slightly INSIDE the edge: background effects reach right up to the subject, so no bright rim is left around it
+  if(edgeCache&&edgeCache.src===M)return edgeCache.m;
+  const C=4,gw=Math.ceil(W/C),gh=Math.ceil(H/C);let g=new Float32Array(gw*gh);
+  for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2)g[((y/C)|0)*gw+((x/C)|0)]+=M[y*W+x]/4;
+  const r=Math.max(1,Math.round(W/600));g=sep1(g,gw,gh,r,'min');g=sep1(sep1(g,gw,gh,r,'avg'),gw,gh,r,'avg');
+  const E=new Float32Array(W*H);
+  for(let y=0;y<H;y++){const gy=Math.min(gh-1.001,Math.max(0,y/C-.5)),y0=gy|0,fy=gy-y0;for(let x=0;x<W;x++){const gx=Math.min(gw-1.001,Math.max(0,x/C-.5)),x0=gx|0,fx=gx-x0,i=y0*gw+x0;
+    const v=(g[i]*(1-fx)+g[i+1]*fx)*(1-fy)+(g[i+gw]*(1-fx)+g[i+gw+1]*fx)*fy;E[y*W+x]=Math.min(M[y*W+x],v);}}
+  edgeCache={src:M,m:E};return E;}
+function bgWeight(m,r,g,b,fm){ // 1 = surely background, 0 = subject. Partly-sure edges and skin tones are left alone
+  let w=1-m;
+  if(w>0&&m>.5){const Y=.299*r+.587*g+.114*b,cb=128-.1687*r-.3313*g+.5*b,cr=128+.5*r-.4187*g-.0813*b;if(Y>22&&cb>=74&&cb<=128&&cr>=134&&cr<=178&&r>b)w*=.15;}
+  if(fm)w*=1-Math.min(1,fm*1.5);
+  return w;}
+let denoiseCache=null;
+function selfGuided(ch,W,H,r,eps){ // edge-preserving smoothing: flat areas get smooth, edges stay crisp
+  const m=boxBlur(ch,W,H,r),sq=new Float32Array(W*H);for(let i=0;i<W*H;i++)sq[i]=ch[i]*ch[i];const m2=boxBlur(sq,W,H,r),a=new Float32Array(W*H),b=new Float32Array(W*H);
+  for(let i=0;i<W*H;i++){const v=m2[i]-m[i]*m[i];a[i]=v/(v+eps);b[i]=m[i]-a[i]*m[i];}const ma=boxBlur(a,W,H,r),mb=boxBlur(b,W,H,r),o=new Float32Array(W*H);for(let i=0;i<W*H;i++)o[i]=ma[i]*ch[i]+mb[i];return o;}
+function denoised(src){
+  const amt=+$('noiseAmt').value/100,W=src.width,H=src.height,key=[src===base?'b':fillCache&&fillCache.key,amt,W,H].join();
+  if(denoiseCache&&denoiseCache.key===key)return denoiseCache.img;
+  const d=src.data,N=W*H,Y=new Float32Array(N),U=new Float32Array(N),V=new Float32Array(N);
+  for(let i=0;i<N;i++){const r=d[i*4]/255,g=d[i*4+1]/255,b=d[i*4+2]/255;Y[i]=.299*r+.587*g+.114*b;U[i]=b-Y[i];V[i]=r-Y[i];}
+  // brightness grain: gentle and edge-aware; color speckles: removed more strongly (they never carry real detail)
+  const Ys=selfGuided(Y,W,H,Math.max(1,Math.round(W/700)),.0004+.004*amt*amt),Us=boxBlur(U,W,H,Math.max(2,Math.round(W/250*amt))),Vs=boxBlur(V,W,H,Math.max(2,Math.round(W/250*amt)));
+  const out=new ImageData(W,H),o=out.data,k=Math.min(1,.35+amt);
+  for(let i=0;i<N;i++){const y=Y[i]+(Ys[i]-Y[i])*k,u=Us[i],v=Vs[i],r=y+v,b=y+u,g=(y-.299*r-.114*b)/.587;o[i*4]=r*255;o[i*4+1]=g*255;o[i*4+2]=b*255;o[i*4+3]=255;}
+  denoiseCache={key,img:out};return out;}
+const skinProb=(r,g,b)=>{const Y=.299*r+.587*g+.114*b,cb=128-.1687*r-.3313*g+.5*b,cr=128+.5*r-.4187*g-.0813*b;if(Y<25||r<=b)return 0;
+  const a=Math.min(1,Math.max(0,(cr-132)/8))*Math.min(1,Math.max(0,(180-cr)/8))*Math.min(1,Math.max(0,(cb-72)/8))*Math.min(1,Math.max(0,(130-cb)/8));return a;};
+let skinInfo=null;
+function draw(){cancelAnimationFrame(raf);raf=requestAnimationFrame(paint);}
+function grade(src,W,H,P){
+  const out=new ImageData(new Uint8ClampedArray(src.data),W,H),d=out.data;let sL=0,sW=0,sn=0;
+  // edits work like a real editor: exposure and white balance in linear light, the tone curve changes brightness only (colors keep their hue),
+  // color changes happen per hue band (like HSL), and split toning keeps brightness
+  const em=2**P.exp,mw=P.mw||0,wr=(1+P.temp*.12)*(1+mw),wb=(1-P.temp*.12)*(1-mw),cx=W/2,cy=H/2,md=Math.hypot(cx,cy);
+  const TC=new Float32Array(1025);
+  for(let i=0;i<=1024;i++){const L=i/1024;let y=L;
+    const lo=1-Math.min(1,L/.6),hi=Math.max(0,(L-.4)/.6),keep=Math.min(1,L/.06);
+    y+=P.sh*.16*lo*lo*keep;y+=P.hl*.2*hi*hi;
+    y+=P.con*(y-.5)*4*y*(1-y)*.7;
+    y-=P.low*.4*y*(1-y)**1.5;
+    y+=P.fade*(1-y)**3;
+    if(fixOn.has('blown')&&y>.72)y=.72+(y-.72)*.78;
+    if(fixOn.has('crushed'))y+=.07*(1-y)**5;
+    TC[i]=Math.max(0,Math.min(1,y));}
+  const sS=hueRGB(P.split[0][0]),sH=hueRGB(P.split[1][0]),B=P.bands,nb=B.length,wt=[0,0,0,0],PR={white:fixOn.has('white'),skin:fixOn.has('skin'),blue:fixOn.has('blue')};
+  for(let y=0;y<H;y++)for(let xx=0;xx<W;xx++){
+    const p=(y*W+xx)*4,r0=d[p]/255,g0=d[p+1]/255,b0=d[p+2]/255;
+    let r=LIN[d[p]]*em*wr,g=LIN[d[p+1]]*em,b=LIN[d[p+2]]*em*wb;
+    r=r>1?1:r;g=g>1?1:g;b=b>1?1:b;
+    r=SRGB[(r*4095)|0];g=SRGB[(g*4095)|0];b=SRGB[(b*4095)|0];
+    let L=.2126*r+.7152*g+.0722*b;
+    const L2=TC[(L*1024)|0];
+    if(L>.002){const q=L2/L;r*=q;g*=q;b*=q;}else{r+=L2;g+=L2;b+=L2;}
+    L=L2;
+    if(nb||P.bw){
+      const mx=Math.max(r,g,b),mn=Math.min(r,g,b),ch=mx-mn;
+      if(ch>.01){
+        let h=mx===r?((g-b)/ch+6)%6:mx===g?(b-r)/ch+2:(r-g)/ch+4;h*=60;
+        let dh=0,dsat=0,dlum=0;
+        for(let j=0;j<nb;j++){const bd=B[j];let e=Math.abs(h-bd[0]);if(e>180)e=360-e;const w=1-e/bd[1];if(w>0){dh+=bd[2]*w;dsat+=bd[3]*w;dlum+=bd[4]*w;}}
+        const sat=Math.min(1,ch/Math.max(mx,.001));
+        if(P.bw){L*=1+dlum*sat;}
+        else if(dh||dsat||dlum){
+          const nh=(h+dh+360)%360,nc=ch*Math.max(0,1+dsat),k=nh/60,X=nc*(1-Math.abs(k%2-1));
+          let R=0,G=0,Bb=0;if(k<1){R=nc;G=X;}else if(k<2){R=X;G=nc;}else if(k<3){G=nc;Bb=X;}else if(k<4){G=X;Bb=nc;}else if(k<5){R=X;Bb=nc;}else{R=nc;Bb=X;}
+          const tl=L*(1+dlum*Math.min(1,sat*1.5)),cl=.2126*R+.7152*G+.0722*Bb;
+          r=R+tl-cl;g=G+tl-cl;b=Bb+tl-cl;L=tl;
+        }
+      }
+      if(P.bw){r=g=b=L;}
+    }
+    if(!P.bw){
+      if(P.sat){const mx=Math.max(r,g,b),mn=Math.min(r,g,b),cs=mx>0?(mx-mn)/mx:0,f=1+P.sat*(P.sat>0?1-cs*.6:1);
+        r=L+(r-L)*f;g=L+(g-L)*f;b=L+(b-L)*f;}
+      const ws=(1-L)*(1-L)*P.split[0][1]*.22,wh=L*L*P.split[1][1]*.22;
+      if(ws||wh){r+=sS[0]*ws+sH[0]*wh;g+=sS[1]*ws+sH[1]*wh;b+=sS[2]*ws+sH[2]*wh;
+        const nl=.2126*r+.7152*g+.0722*b;if(nl>.002){const q=L/nl;r*=q;g*=q;b*=q;}}
+    }
+    if(P.vig>0){const q=Math.hypot(xx-cx,y-cy)/md,v=1-P.vig*.6*Math.max(0,q-.35)**2/.42;r*=v;g*=v;b*=v;}
+    if(PR&&!P.bw){
+      const mx0=Math.max(r0,g0,b0),mn0=Math.min(r0,g0,b0),c0=mx0-mn0,s0=mx0?c0/mx0:0,Lo=.2126*r0+.7152*g0+.0722*b0,Lg=.2126*r+.7152*g+.0722*b;let w=0;
+      if(Lo>.58&&s0<.22){const ww=Math.min(1,(Lo-.58)/.14)*Math.min(1,(.22-s0)/.1);if(ww>.5){wt[0]+=r-Lg;wt[1]+=g-Lg;wt[2]+=b-Lg;wt[3]++;}if(PR.white)w=ww;}
+      if((PR.skin||PR.blue)&&c0>.04){let h=mx0===r0?((g0-b0)/c0+6)%6:mx0===g0?(b0-r0)/c0+2:(r0-g0)/c0+4;h*=60;
+        if(PR.skin&&s0>.12&&s0<.75&&h>3&&h<48)w=Math.max(w,.8*(1-Math.abs(h-25)/23));
+        if(PR.blue&&s0>.12&&h>190&&h<245)w=Math.max(w,1-Math.abs(h-217)/28);}
+      if(w>0){const q=Lg/Math.max(Lo,.002);r+=(r0*q-r)*w;g+=(g0*q-g)*w;b+=(b0*q-b)*w;}
+    }
+    d[p]=r*255;d[p+1]=g*255;d[p+2]=b*255;
+    if(!(xx&3)&&!(y&3)){sL+=Math.min(1,.2126*r+.7152*g+.0722*b);sW+=r-b;sn++;}
+  }
+  out.mean=sL/sn;out.warm=sW/sn;
+  whiteTint=wt[3]>50?[wt[0]/wt[3],wt[1]/wt[3],wt[2]/wt[3]]:null;
+  return out;
+}
+let lastOut=null,session=null,lastLight=null,userLight=null,orbCount=0;
+function matchTo(src,W,H,P,out){P.mw=P.mw||0;
+  for(let it=0;it<6;it++){const dm=Math.log2(session.target.mean/Math.max(out.mean,.02)),dw=session.target.warm-out.warm;
+    if(Math.abs(dm)<.03&&Math.abs(dw)<.004)break;
+    P.exp=Math.max(-3,Math.min(3,P.exp+dm*1.1));P.mw=Math.max(-.45,Math.min(.45,P.mw+dw*2.2));out=grade(src,W,H,P);}
+  return out;}
+function paint(){
+  if(!base)return;
+  const cv=$('cv'),x=cv.getContext('2d'),W=cv.width,H=cv.height;
+  if(showBefore){x.putImageData(base,0,0);return;}
+  const SRC=fixOn.has('noise')?denoised(erasedBase()):erasedBase();let P=params(),out=grade(SRC,W,H,P);
+  P.match=null;
+  if(session&&$('sessOn').checked&&current&&current.name!==session.heroName){ // match this photo to the hero's finished brightness and warmth
+    const e0=P.exp;out=matchTo(SRC,W,H,P,out);
+    P.match={exp:P.exp-e0,warm:P.mw};
+  }
+  lastOut={mean:out.mean,warm:out.warm};
+  const on=id=>$(id).checked,o=out.data,N=W*H;
+  const M=(fixOn.has('skin')||fixOn.has('smooth')||on('fxSpill')||on('fxFlare')||on('fxHaze')||on('fxGlow')||traceMode==='add'||traceMode==='erase'||on('fxReflect')||on('fxOrbs')||on('fxRays')||performance.now()<flashUntil||fixOn.has('face')||fixOn.has('busy')||on('fxPop')||shpUsed||on('fxBlur')||on('fxGlow')||on('fxOrbs')||on('fxHaze'))?subjectMask(W,H):null;
+  if(fixOn.has('skin')&&M){ // measure the subject's skin and bring it to a natural, healthy tone
+    let n=0,sh=0,ss=0,cx=0,cy=0;const P=new Float32Array(N);
+    for(let i=0,p=0;i<N;i++,p+=4){if(M[i]<.4)continue;const w=skinProb(o[p],o[p+1],o[p+2])*M[i];if(!w)continue;P[i]=w;
+      const r=o[p],g=o[p+1],b=o[p+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b),c=mx-mn;if(c<2)continue;let h=mx===r?((g-b)/c+6)%6:mx===g?(b-r)/c+2:(r-g)/c+4;h*=60;if(h>180)h-=360;
+      cx+=Math.cos(h*Math.PI/180)*w;cy+=Math.sin(h*Math.PI/180)*w;ss+=c/mx*w;n+=w;}
+    // also count grayish skin inside faces/subject, which skinProb can miss
+    if(n>200){const hue=Math.atan2(cy,cx)*180/Math.PI,sat=ss/n,dh=hue<18?Math.min(10,22-hue):hue>32?-Math.min(10,hue-27):0,sf=sat>.52?.45/sat:sat<.2?Math.min(1.6,.28/Math.max(sat,.05)):1;
+      skinInfo={hue:Math.round(hue),sat:Math.round(sat*100),dh:Math.round(dh),sf,tone:sat<.2?'gray / washed out':hue<18?'too red or pink':hue>32?'too yellow':sat>.52?'too orange':'already natural'};
+      if(dh||sf!==1)for(let i=0,p=0;i<N;i++,p+=4){const w=P[i];if(!w)continue;let r=o[p],g=o[p+1],b=o[p+2];const L=.2126*r+.7152*g+.0722*b,mx=Math.max(r,g,b),mn=Math.min(r,g,b),c=mx-mn;
+        let h=c?(mx===r?((g-b)/c+6)%6:mx===g?(b-r)/c+2:(r-g)/c+4)*60:25;h=(h+dh*w+360)%360;const nc=c*(1+(sf-1)*w),k=h/60,X=nc*(1-Math.abs(k%2-1));
+        let R=0,G=0,B=0;if(k<1){R=nc;G=X;}else if(k<2){R=X;G=nc;}else if(k<3){G=nc;B=X;}else if(k<4){G=X;B=nc;}else if(k<5){R=X;B=nc;}else{R=nc;B=X;}
+        const cl=.2126*R+.7152*G+.0722*B;o[p]=R+L-cl;o[p+1]=G+L-cl;o[p+2]=B+L-cl;}}
+    else skinInfo={tone:'not enough skin found'};
+  }
+  if(fixOn.has('smooth')&&M){ // soften skin texture and blemishes while keeping eyes, brows, lips and hair crisp
+    const amt=+$('smoothAmt').value/100,R=Math.max(3,Math.round(W/160)),ch=[0,1,2].map(c=>{const a=new Float32Array(N);for(let i=0;i<N;i++)a[i]=o[i*4+c]/255;return selfGuided(a,W,H,R,.0015+.004*amt);});
+    for(let i=0,p=0;i<N;i++,p+=4){if(M[i]<.3)continue;const w=skinProb(o[p],o[p+1],o[p+2])*Math.min(1,M[i]*1.4)*(.35+.6*amt);if(w<.02)continue;
+      for(let c=0;c<3;c++)o[p+c]+=(ch[c][i]*255-o[p+c])*w;}
+  }
+  if(fixOn.has('face')||fixOn.has('busy')){const EMb=edgeMask(M,W,H),fa=fixOn.has('face'),bu=fixOn.has('busy'),FM=fa?faceMask(W,H,M):null;
+    if(fa)$('faceNote').textContent=faceFound?(facePts.length?`Using the ${faceCount} face${faceCount>1?'s':''} you clicked.`:`Found ${faceCount} face${faceCount>1?'s':''} automatically. Turn on "Always show the outline" to check, or click faces yourself.`):'No face found. Click each face on the photo.';
+    let fq=0;
+    if(fa&&faceFound){ // measure the face against the rest of the subject and a natural portrait skin level, then lift only what's needed
+      let fs=0,fw=0,ss=0,sw=0;for(let i=0,p=0;i<N;i+=3,p+=12){const l=(.2126*o[p]+.7152*o[p+1]+.0722*o[p+2])/255;if(FM[i]>.6){fs+=l;fw++;}else if(M[i]>.5){ss+=l;sw++;}}
+      const fl=fs/(fw||1),sl=sw?ss/sw:.45,target=Math.min(.58,Math.max(.4,sl*1.08));
+      fq=Math.max(0,Math.min(.3,target/Math.max(fl,.05)-1))*(+$('faceAmt').value/50);faceLift=fq;
+    }
+    for(let i=0,p=0;i<N;i++,p+=4){const m=M[i],l=(.2126*o[p]+.7152*o[p+1]+.0722*o[p+2])/255;
+      let q=1;if(fq&&FM[i])q+=fq*FM[i]*Math.max(0,1-Math.max(0,l-.5)/.4);const bw=bu?bgWeight(EMb[i],o[p],o[p+1],o[p+2],FM?FM[i]:0):0;if(bu)q-=.13*bw;
+      const ds=bu?1-.28*bw:1,L=l*255;
+      for(let c=0;c<3;c++)o[p+c]=(L+(o[p+c]-L)*ds)*q;}}
+  const popOn=on('fxPop');
+  if(popOn||shpUsed){ // clear + sharp subject: fine 1px sharpening with a skin-safe threshold and halo limit, light clarity, quieter background
+    const Lm=new Float32Array(N);for(let i=0,p=0;i<N;i++,p+=4)Lm[i]=.2126*o[p]+.7152*o[p+1]+.0722*o[p+2];
+    const cb=blurData(out,W,H,Math.max(16,Math.round(W/45))).data,SMo=sharpMap(W,H),SM=SMo&&SMo.m,LF=SMo&&SMo.lf,amt=+$('sharpAmt').value/100;
+    const EMp=edgeMask(M,W,H);
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x,p=i*4,m=M[i],k=1-m;
+      let dt=0;
+      const mi=Math.min(1,Math.max(0,(m-.55)/.45)),sw=Math.max(SM?SM[i]:0,popOn?mi*amt:0); // sharpen only well inside the outline, so edges never get a bright halo
+      if((m>.02||sw>.01)&&x>0&&y>0&&x<W-1&&y<H-1){
+        const bl=(4*Lm[i]+2*(Lm[i-1]+Lm[i+1]+Lm[i-W]+Lm[i+W])+Lm[i-W-1]+Lm[i-W+1]+Lm[i+W-1]+Lm[i+W+1])/16,det=Lm[i]-bl;
+        if(Math.abs(det)>3)dt=Math.max(-14,Math.min(14,(det-Math.sign(det)*3)*1.2*sw)); // threshold protects skin, clamp stops halos
+        const lb=.2126*cb[p]+.7152*cb[p+1]+.0722*cb[p+2],mid=1-Math.abs(Lm[i]/127.5-1);
+        if(popOn)dt+=Math.max(-9,Math.min(9,(Lm[i]-lb)*.12))*mid*mi; // gentle clarity for a clean, clear look
+      }
+      if(LF&&LF[i]){const q=1+LF[i];o[p]*=q;o[p+1]*=q;o[p+2]*=q;}
+      // protect bright whites (shirts, dresses, veils): no lift, much less sharpening and clarity, so folds stay smooth and nothing blows out
+      const Lc=Lm[i]/255,mxc=Math.max(o[p],o[p+1],o[p+2]),sc=mxc?(mxc-Math.min(o[p],o[p+1],o[p+2]))/mxc:0;
+      const wht=Math.min(1,Math.max(0,(Lc-.62)/.2))*Math.min(1,Math.max(0,(.25-sc)/.12)),hp=Math.min(1,Math.max(0,(Lc-.7)/.22));
+      if(dt>0)dt*=1-.85*Math.max(wht,hp);else dt*=1-.6*wht;
+      let r=o[p]+dt,g=o[p+1]+dt,bb=o[p+2]+dt;
+      const bk=popOn?bgWeight(EMp[i],o[p],o[p+1],o[p+2],0):0,ds=popOn?1-.22*bk*(1-wht*.7):1,dk=popOn?1-.14*bk*(1-wht*.7)+.04*m*(1-hp):1,l=.2126*r+.7152*g+.0722*bb;
+      o[p]=(l+(r-l)*ds)*dk;o[p+1]=(l+(g-l)*ds)*dk;o[p+2]=(l+(bb-l)*ds)*dk;}
+  }
+  const SMw=shpUsed?sharpMap(W,H):null,sparks=[];
+  if(SMw){ // wow features: each painted feature gets its own signature look
+    let glowB=null;
+    for(const {k,a,am} of SMw.per){const E=ELEM[k];
+      if(E.glow&&!glowB)glowB=blurData(out,W,H,Math.max(8,Math.round(W/60))).data;
+      let best=[];
+      for(let i=0,p=0;i<N;i++,p+=4){const w=am[i]*a;if(!w)continue;
+        let r=o[p],g=o[p+1],b=o[p+2];const L=.2126*r+.7152*g+.0722*b,mx=Math.max(r,g,b),sat=mx?(mx-Math.min(r,g,b))/mx:0,l=L/255;
+        if(E.warm){r+=E.warm*w*28;b-=E.warm*w*22;}
+        if(E.whites&&sat<.22&&l>.42){const q=1+E.whites*w*(1-sat/.22);r*=q;g*=q;b*=q;}
+        if(E.shine&&l>.45){const q=1+E.shine*w*(l-.45)/.55*1.6;r*=q;g*=q;b*=q;}
+        const L2=.2126*r+.7152*g+.0722*b;
+        if(E.sat&&(sat>.08||E.warm)){const f=1+E.sat*w*(E.whites?Math.min(1,sat/.25):1);r=L2+(r-L2)*f;g=L2+(g-L2)*f;b=L2+(b-L2)*f;}
+        if(E.con){const f=1+E.con*w;r=128+(r-128)*f;g=128+(g-128)*f;b=128+(b-128)*f;}
+        if(E.glow){const gg=E.glow*w;r+=(255-r)*glowB[p]/255*gg;g+=(255-g)*glowB[p+1]/255*gg;b+=(255-b)*glowB[p+2]/255*gg;}
+        o[p]=r;o[p+1]=g;o[p+2]=b;
+        if(E.sparkle&&am[i]>.6&&L>200){best.push([L,i]);if(best.length>400){best.sort((u,v)=>v[0]-u[0]);best.length=60;}}
+      }
+      if(E.sparkle){best.sort((u,v)=>v[0]-u[0]);const pick=[];for(const[,i]of best){const x=i%W,y=(i/W)|0;if(pick.every(q=>Math.hypot(q[0]-x,q[1]-y)>W*.02))pick.push([x,y]);if(pick.length>=2)break;}
+        pick.forEach(q=>sparks.push([q[0],q[1],a]));}
+    }
+  }
+  if(on('fxBlur')){ // gradual, feathered blur: lighter close to the subject, stronger farther away
+    const amt=+$('blurAmt').value/100,F=feather(M,W,H,+$('feather').value),gr=$('ground').checked;
+    const k1=Math.max(2,Math.round(W*(.0015+.004*amt))),k2=Math.max(3,Math.round(W*(.003+.013*amt)));
+    const b1=blurData(out,W,H,k1).data,b2=blurData(out,W,H,k2).data;
+    for(let y=0;y<H;y++){const gf=gr?1-.55*Math.min(1,Math.max(0,(y/H-.62)/.38)):1;
+      for(let x=0;x<W;x++){const i=y*W+x,p=i*4,a=(1-F[i])*gf,a1=Math.min(1,a*2),a2=Math.max(0,a*2-1);
+        for(let c=0;c<3;c++){let v=o[p+c]+(b1[p+c]-o[p+c])*a1;v+=(b2[p+c]-v)*a2;o[p+c]=v;}}}
+  }
+  if(on('fxGrad')){ // graduated filter: darken the sky from the top down, never the subject
+    const hz=.5;for(let y=0;y<H*hz;y++){const t=1-y/(H*hz),dk=.32*t*t;for(let x=0;x<W;x++){const i=y*W+x,p=i*4,k=1-dk*(1-(M?M[i]:0));o[p]*=k;o[p+1]*=k;o[p+2]*=k;}}
+  }
+  if(on('fxFore')){ // soft blur along the bottom and edges, as if shooting through flowers or leaves
+    const b=blurData(out,W,H,Math.max(10,Math.round(W/55))).data;
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x,p=i*4,ex=Math.min(x,W-1-x)/W,ey=(H-1-y)/H;
+      let a=Math.max(Math.max(0,1-ey/.28),Math.max(0,1-ex/.14)*.8);a=a*a*(1-(M?M[i]:0)*.9);if(a<.01)continue;
+      for(let c=0;c<3;c++)o[p+c]+=(b[p+c]-o[p+c])*Math.min(1,a);}
+  }
+  // ===== light-based creative effects: everything grows out of the real light in the photo =====
+  const fs=id=>on(id)?+$(id+'S').value/100:0;
+  let lightPt=null,HL=null,HS=null,lightCol=[255,214,160];
+  if(on('fxSpill')||on('fxRays')||on('fxFlare')||on('fxHaze')||on('fxGlow')||on('fxOrbs')){
+    // light sources are searched for in the background only: a white shirt or a bright face is never treated as the light
+    const BG=i=>M?1-Math.min(1,M[i]*1.6):1;let tot=0;
+    const hs=new Uint32Array(256);for(let i=0;i<N;i+=5){if(BG(i)<.5)continue;const p=i*4;hs[Math.min(255,.2126*o[p]+.7152*o[p+1]+.0722*o[p+2])|0]++;tot++;}
+    let acc=0,th=250;for(let v=255;v>=0;v--){acc+=hs[v];if(acc>Math.max(1,tot)*.03){th=v;break;}}
+    let sx=0,sy=0,sn=0,cr=0,cg=0,cb=0;for(let i=0;i<N;i+=3){const p=i*4;if(BG(i)>=.5&&.2126*o[p]+.7152*o[p+1]+.0722*o[p+2]>=th){sx+=i%W;sy+=(i/W)|0;sn++;cr+=o[p];cg+=o[p+1];cb+=o[p+2];}}
+    if(sn){lightPt=[sx/sn,sy/sn];const mx=Math.max(cr,cg,cb)/sn||1;lightCol=[cr/sn/mx*255,cg/sn/mx*255,cb/sn/mx*255].map(v=>Math.max(150,v));}
+    // highlight map: only the bright parts of the photo, in their own colors
+    HL=new ImageData(W,H);const hd=HL.data,t0=Math.min(th,235)*.82;
+    for(let p=0;p<N*4;p+=4){const L=.2126*o[p]+.7152*o[p+1]+.0722*o[p+2];let k=Math.max(0,(L-t0)/(255-t0));k*=k*BG(p>>2);hd[p]=o[p]*k;hd[p+1]=o[p+1]*k;hd[p+2]=o[p+2]*k;hd[p+3]=255;}
+    // source map: same highlights, but bright surfaces low in the frame (a road, sidewalk, sand, a white floor) count far less than sky, sun and light through trees
+    HS=new ImageData(W,H);{const sd=HS.data;for(let y=0;y<H;y++){const pr=Math.max(0,Math.min(1,1.25-2.1*y/H));for(let x=0;x<W;x++){const p=(y*W+x)*4;sd[p]=hd[p]*pr;sd[p+1]=hd[p+1]*pr;sd[p+2]=hd[p+2]*pr;sd[p+3]=255;}}}
+    { // the main light is where the most brightness is concentrated, not the average of every sparkle
+      const bb=blurData(HS,W,H,Math.max(16,Math.round(W/30))).data;let bm=-1,bi=0;for(let i=0;i<N;i+=2){const v=bb[i*4+1];if(v>bm){bm=v;bi=i;}}
+      if(bm>0)lightPt=[bi%W,(bi/W)|0];}
+    if(!userLight)$('lightNote').textContent=th>150?'Found automatically in the background (the subject is never used as the light).':'No strong light in the background. Click to place the light where it should come from.';
+    if(userLight)lightPt=[userLight.x*W,userLight.y*H];
+    lastLight=lightPt&&[lightPt[0]/W,lightPt[1]/H];
+  }
+  const MS=M?softMask(M,W,H):M;
+  const scr=(p,r,g,b,a)=>{o[p]+=(255-o[p])*Math.min(1,r*a/255);o[p+1]+=(255-o[p+1])*Math.min(1,g*a/255);o[p+2]+=(255-o[p+2])*Math.min(1,b*a/255);};
+  if(on('fxGlow')){ // bloom: only bright areas glow outward, like light in a real lens
+    const s1=fs('fxGlow'),b1=blurData(HL,W,H,Math.max(6,Math.round(W/90))).data,b2=blurData(HL,W,H,Math.max(12,Math.round(W/32))).data;
+    for(let i=0,p=0;i<N;i++,p+=4){const a=s1*(1-MS[i]*.45);scr(p,b1[p]*.7+b2[p]*.8,b1[p+1]*.7+b2[p+1]*.8,b1[p+2]*.7+b2[p+2]*.8,a);}
+  }
+  if(on('fxSpill')&&lightPt){ // the bright opening's own light pours outward, warmer as it travels
+    const s1=fs('fxSpill'),b1=blurData(HS,W,H,Math.max(16,Math.round(W/12))).data,b2=blurData(HS,W,H,Math.max(8,Math.round(W/40))).data;
+    for(let i=0,p=0;i<N;i++,p+=4){const v=Math.min(255,b1[p+1]*3.2+b2[p+1]*1.2);scr(p,v*lightCol[0]/255,v*lightCol[1]/255*.9,v*lightCol[2]/255*.7,s1*.9);}
+  }
+  if(on('fxRays')&&lightPt){ // rays: light streams from bright areas toward the viewer and is blocked by darker objects (trees, people)
+    const s1=fs('fxRays'),Q=4,qw=Math.ceil(W/Q),qh=Math.ceil(H/Q),sm=new Float32Array(qw*qh),hd=HS.data;
+    for(let y=0;y<qh;y++)for(let x=0;x<qw;x++){const p=(Math.min(H-1,y*Q)*W+Math.min(W-1,x*Q))*4;sm[y*qw+x]=(.2126*hd[p]+.7152*hd[p+1]+.0722*hd[p+2])/255;}
+    const ray=new Float32Array(qw*qh),lx=lightPt[0]/Q,ly=lightPt[1]/Q,S=40;
+    for(let y=0;y<qh;y++)for(let x=0;x<qw;x++){let acc=0,w=1,px=x,py=y;const dx=(lx-x)/S*.9,dy=(ly-y)/S*.9;
+      for(let k=0;k<S;k++){px+=dx;py+=dy;const xi=px|0,yi=py|0;if(xi>=0&&yi>=0&&xi<qw&&yi<qh)acc+=sm[yi*qw+xi]*w;w*=.965;}ray[y*qw+x]=acc/S;}
+    let mx=0;for(const v of ray)if(v>mx)mx=v;const nk=mx>0?1/mx:0;
+    for(let y=0;y<H;y++){const gy=Math.min(qh-1.001,y/Q),y0=gy|0,fy=gy-y0;for(let x=0;x<W;x++){const gx=Math.min(qw-1.001,x/Q),x0=gx|0,fx=gx-x0,i=y0*qw+x0;
+      const v=((ray[i]*(1-fx)+ray[i+1]*fx)*(1-fy)+(ray[i+qw]*(1-fx)+ray[i+qw+1]*fx)*fy)*nk,p=(y*W+x)*4;if(v<.02)continue;
+      scr(p,lightCol[0],lightCol[1]*.95,lightCol[2]*.85,Math.min(1,v*1.4)**1.4*s1*.9*(1-MS[y*W+x]*.35));}}
+    sparks.push([lightPt[0],lightPt[1],1.6+s1]);
+  }
+  if(on('fxHaze')){ // air: haze lives in the background, takes the light's color, and softens contrast with distance from the subject
+    const s1=fs('fxHaze'),hc=lightCol.map(v=>v*.92+20),md2=Math.max(W,H);
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x,p=i*4,lf=lightPt?.35+.65*Math.exp(-((Math.hypot(x-lightPt[0],y-lightPt[1])/md2/.6)**2)):.7;
+      const a=s1*.42*(1-MS[i]*.85)*lf*(1-.35*y/H);for(let c=0;c<3;c++)o[p+c]+=(hc[c]-o[p+c])*a;}
+  }
+  if(on('fxFlare')&&lightPt){ // veiling flare: light washes over the area near the source, lowering contrast, with faint lens ghosts
+    const s1=fs('fxFlare'),[lx,ly]=lightPt,R=Math.max(W,H)*(.22+.25*s1),cx2=W/2,cy2=H/2;
+    const ghosts=[[.55,.035,.13],[.95,.065,.08],[1.35,.028,.12]].map(([f,r,a])=>[lx+(cx2-lx)*f*2,ly+(cy2-ly)*f*2,r*Math.max(W,H),a]);
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){const p=(y*W+x)*4,d=Math.hypot(x-lx,y-ly);
+      let v=s1*(.75*Math.exp(-((d/(R*.22))**2))+.38*Math.exp(-((d/R)**2)));
+      for(const[gx,gy,gr,ga]of ghosts){const dd=Math.hypot(x-gx,y-gy)/gr;if(dd<1)v+=s1*ga*(.6+.4*dd)*(1-dd*dd);}
+      if(v>.004)scr(p,lightCol[0],lightCol[1]*.92,lightCol[2]*.8,v);}
+  }
+  if(on('fxOrbs')){ // bokeh: real bright points in the background become soft discs in their own color, with the bright rim of real bokeh
+    const s1=fs('fxOrbs'),G=Math.max(12,Math.round(W/60)),cand=[];
+    for(let gy=0;gy<H;gy+=G)for(let gx=0;gx<W;gx+=G){let best=0,bi=-1;for(let y=gy;y<Math.min(H,gy+G);y+=2)for(let x=gx;x<Math.min(W,gx+G);x+=2){const i=y*W+x;if(M[i]>.2)continue;const p=i*4,L=.2126*o[p]+.7152*o[p+1]+.0722*o[p+2];if(L>best){best=L;bi=i;}}
+      if(bi>=0&&best>170)cand.push([best,bi]);}
+    cand.sort((u,v)=>v[0]-u[0]);const r=W*(.014+.018*(+$('blurAmt').value/100)+.012*s1),pick=[];
+    for(const[,i]of cand){const x=i%W,y=(i/W)|0;if(pick.every(q=>Math.hypot(q[0]-x,q[1]-y)>r*1.3))pick.push([x,y,i]);if(pick.length>=36)break;}
+    orbCount=pick.length;
+    for(const[ox,oy,i]of pick){const p0=i*4,c=[o[p0],o[p0+1],o[p0+2]],mxc=Math.max(...c)||1,col=c.map(v=>v/mxc*255),rr=r*(.7+((ox*7+oy*13)%10)/20);
+      for(let y=Math.max(0,oy-rr|0);y<Math.min(H,oy+rr+1);y++)for(let x=Math.max(0,ox-rr|0);x<Math.min(W,ox+rr+1);x++){const d=Math.hypot(x-ox,y-oy)/rr;if(d>=1)continue;
+        const prof=(.8+.2*Math.max(0,(d-.75)/.25))*Math.min(1,(1-d)/.14),j=y*W+x;scr(j*4,col[0],col[1],col[2],s1*.3*prof*(1-MS[j]));}}
+  }
+  if(on('fxGrain')){ // fine monochrome grain, strongest in the midtones like real film
+    const s1=fs('fxGrain')*26;let sd=97;
+    for(let p=0;p<N*4;p+=4){sd=(sd*16807)%2147483647;const L=(.2126*o[p]+.7152*o[p+1]+.0722*o[p+2])/255,n=(sd/2147483647-.5)*s1*(1-Math.abs(2*L-1)*.75);o[p]+=n;o[p+1]+=n;o[p+2]+=n;}
+  }
+  if(on('fxReflect')&&$('reflType').value==='floor'&&M){ // glossy floor: only the subject reflects, faintly, fading fast below the feet
+    let Y0=Math.round(H*+$('waterline').value/100);
+    const src=new Uint8ClampedArray(o),sb=blurData(out,W,H,Math.max(2,Math.round(W/500))).data,op=+$('reflOp').value/100,fade=H*(.08+.25*+$('reflLen').value/100);
+    for(let y=Y0;y<H;y++){const sy=2*Y0-y-1;if(sy<0)break;const t=(y-Y0)/fade;if(t>=1)break;const a0=op*(1-t)**1.6;
+      for(let x=0;x<W;x++){const si=sy*W+x,m=M[si];if(m<.02)continue;const p=(y*W+x)*4,q=si*4,a=a0*m;
+        for(let c=0;c<3;c++){const rv=(src[q+c]*.5+sb[q+c]*.5)*.92;o[p+c]+=(rv-o[p+c])*a;}}}
+  }
+  else if(on('fxReflect')){ // water: mirror the whole scene above the waterline, darker and softer, with a faint ripple
+    const Y0=Math.round(H*+$('waterline').value/100),src=new Uint8ClampedArray(o),sb=blurData(out,W,H,2).data;
+    for(let y=Y0;y<H;y++){const sy=2*Y0-y-1;if(sy<0)break;const t=(y-Y0)/(H-Y0),amp=W*.0025*(.3+t),dk=.8-.08*t;
+      for(let x=0;x<W;x++){const sx=Math.min(W-1,Math.max(0,Math.round(x+Math.sin(y*.22+x*.01)*amp))),q=(sy*W+sx)*4,p=(y*W+x)*4;
+        for(let c=0;c<3;c++)o[p+c]=(src[q+c]*.55+sb[q+c]*.45)*dk;}}
+    for(let x=0;x<W;x++){const p=(Y0*W+x)*4;for(let c=0;c<3;c++)o[p+c]*=.85;}
+  }
+  x.globalCompositeOperation='source-over';x.globalAlpha=1;
+  x.putImageData(out,0,0);
+  sparks.forEach(([sx,sy,a],n)=>{const R=Math.max(6,W*.018)*(n?0.7:1)*Math.min(1.4,a+.3);x.save();x.globalCompositeOperation='screen';
+    const g=x.createRadialGradient(sx,sy,0,sx,sy,R*.45);g.addColorStop(0,'rgba(255,255,255,.95)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.beginPath();x.arc(sx,sy,R*.45,0,7);x.fill();
+    x.strokeStyle='rgba(255,252,240,.85)';x.lineCap='round';
+    [[R,0,1.4],[0,R,1.4],[R*.5,R*.5,.9],[R*.5,-R*.5,.9]].forEach(([dx,dy,lw])=>{const gr=x.createLinearGradient(sx-dx,sy-dy,sx+dx,sy+dy);gr.addColorStop(0,'rgba(255,252,240,0)');gr.addColorStop(.5,'rgba(255,252,240,.95)');gr.addColorStop(1,'rgba(255,252,240,0)');x.strokeStyle=gr;x.lineWidth=Math.max(1,W/900)*lw;x.beginPath();x.moveTo(sx-dx,sy-dy);x.lineTo(sx+dx,sy+dy);x.stroke();});
+    x.restore();});
+  if(shpUsed&&$('showMask').checked){const sm=sharpMap(W,H).m,im=x.getImageData(0,0,W,H),q=im.data;for(let i=0,p=0;i<N;i++,p+=4){const k=sm[i]*.45;q[p]=q[p]*(1-k)+242*k;q[p+1]=q[p+1]*(1-k)+193*k;q[p+2]*=1-k;}x.putImageData(im,0,0);}
+  if($('showMask').checked&&fixOn.has('face')&&faceCache){const fm=faceCache.m,im=x.getImageData(0,0,W,H),q=im.data;for(let i=0,p=0;i<N;i++,p+=4){const k=fm[i]*.35;q[p]=q[p]*(1-k)+242*k;q[p+1]=q[p+1]*(1-k)+193*k;q[p+2]*=1-k;}x.putImageData(im,0,0);}
+  if(($('showMask').checked||performance.now()<flashUntil||traceMode==='add'||traceMode==='erase')&&M){const im=x.getImageData(0,0,W,H),q=im.data;for(let i=0,p=0;i<N;i++,p+=4){const k=(1-M[i])*.6;q[p]=q[p]*(1-k)+200*k;q[p+1]*=1-k;q[p+2]=q[p+2]*(1-k)+120*k;}x.putImageData(im,0,0);}
+  recipe(P);
+}
+const sg=(v,u='%')=>(v>=0?'+':'−')+Math.abs(Math.round(v))+u;
+const ADJ=n=>`Layer ▸ New Adjustment ▸ ${n} (or the Adjustments button at the bottom of the Layers panel)`;
+function recipe(P){
+  const v=getV(),s=stats,k=+$('amt').value/100,p=current,on=id=>$(id).checked,S=[],fs=id=>on(id)?+$(id+'S').value/100:0;
+  const hl=v.bw?v.hsl:hslText(P.bands);
+  $('read').innerHTML=[['Brightness',Math.round(s.mean*100)+'%'],['Contrast',s.std<.12?'Low':s.std>.25?'High':'Medium'],['Color',s.sat<.2?'Muted':s.sat>.4?'Rich':'Moderate'],['Warmth',s.warm>.06?'Warm':s.warm<-.03?'Cool':'Neutral'],['Clipped highlights',(s.hi*100).toFixed(1)+'%']]
+    .map(([a,b])=>`<div>${a}<b>${b}</b></div>`).join('');
+  const st=(t,where,todo,see)=>S.push({t,where,todo,see});
+  const matched=P.match&&session;
+  st('Open the photo and make a safety copy',p.raw?'File ▸ Open your RAW file. It opens in the Develop studio.':'File ▸ Open your JPEG. It opens in the Pixel studio.',
+    [...(p.raw?['In Develop, open the Lens panel and turn on lens corrections.',s.hi>.008?'Highlights are clipping, so drag Highlights left (about −40%) right here. RAW can rescue them, adjustment layers later cannot.':'Leave the other sliders at 0. You will do the look with adjustment layers so every step stays editable.','Click Develop (top left) to go to the Pixel studio.']:[]),
+     'Press Ctrl+J (Cmd+J on Mac) to duplicate the photo layer. Double-click the bottom copy, rename it "Original", and click its eye icon to hide it.'],
+    'Two photo layers in the Layers panel, and the top one is selected.');
+  if(objs.length){const Mo=subjectMask(base.width,base.height);
+    objs.forEach(o=>{const I=objInfo(o,base.width,base.height,Mo);if(!I)return;
+      const size=I.area<.004?'small':I.area<.035?'medium':'large',busy=I.texture>14,L2=[];
+      L2.push('Work on a copy so nothing is permanent: click the photo layer and press Ctrl/Cmd+J. Do all the erasing on the top copy and rename it "Cleanup".');
+      if(I.nearSubject)L2.push('This object touches or sits close to your subject. Zoom to 100% and always work from the background toward the subject, so the fill doesn\'t pull skin, hair or clothing into the background. Do the last few pixels next to the subject with a small Clone Brush (below), Hardness 80%.');
+      if(I.lines)L2.push(`The background behind it has strong ${I.lineDir} lines (boards, a fence, a horizon or a wall edge). Rebuild those first: press S for the Clone Brush, tick Aligned in the top toolbar, Alt/Option+click a clean spot on the same line just beside the object, then paint ${I.lineDir==='horizontal'?'left to right along the line':'up and down along the line'}. Line up your start point exactly on the line so the boards or edge continue straight through.`);
+      if(size==='small')L2.push('Press J for the Inpainting Brush. Make the brush a little bigger than the object, and paint one smooth stroke that fully covers it. Let go, and Affinity fills it from what\'s around it.');
+      else if(size==='medium')L2.push('Draw a loose selection around the object with a little margin, using the Freehand Selection tool (L) or the Selection Brush (W). Then use Edit ▸ Inpaint if your version has it. If not, paint over the selected area with the Inpainting Brush (J), which stays inside the selection.','Press Ctrl/Cmd+D to deselect.');
+      else L2.push('This is a big area, so fill it in sections. Select one part at a time with the Freehand Selection tool (L) and inpaint it with Edit ▸ Inpaint or the Inpainting Brush (J). Work from the outside in.',`For anything that looks smeared, press S for the Clone Brush and Alt/Option+click a matching clean area${busy?' with the same texture':''}. Paint over the smear, picking a new source spot often so no pattern repeats.`);
+      if(busy&&size!=='large')L2.push('The background here is detailed (leaves, grass, gravel or wood grain), and inpainting can leave a smooth smudge. Fix it with the Clone Brush (S): Alt/Option+click real texture nearby and dab over the smooth spot at Opacity 70–100%.');
+      L2.push('Blend the last seams with the Healing Brush (J cycles through the brush tools): Alt/Option+click a clean area, then brush over any visible edges.','Check: zoom out and look for repeated patterns or a soft blotch. Also check the object\'s shadow or reflection, because those need erasing too.');
+      st(`Erase ${o.name.toLowerCase()} (${size}${I.lines?', on lines':''}${busy?', busy background':''})`,'Before you start: find the object in the photo. It\'s the area you painted in the preview.',L2,'The object is gone and the background continues naturally behind it: lines stay straight, texture looks real, with no smudge or repeats.');});}
+  if(matched)st('Copy your session look from the hero photo',`Open your hero photo's saved Affinity file (${session.heroName}).`,[
+    'In the Layers panel, click the first look layer (Exposure), then Shift+click the last color layer (Split Toning, or Curves if there\'s no Split Toning). Don\'t include the photo layer, any masked subject or element layers, or the creative effects.',
+    'Press Ctrl+C (Cmd+C on Mac).',
+    'Switch to this photo, click its photo layer, and press Ctrl+V (Cmd+V). The look layers paste on top with the same settings.',
+    `Then adjust only the two layers that matching changed, using the numbers in the next steps: Exposure (${(P.exp>=0?'+':'−')+Math.abs(P.exp).toFixed(1)} stops) and White Balance. Everything else stays identical, which keeps the session consistent.`,
+    'Masks for the subject, elements and background are different on every photo, so redo those steps fresh for this one.'],
+    'This photo looks like it belongs next to your hero photo.');
+  const tilt=s.tilt;
+  st('Straighten and crop','Press C for the Crop tool.',[
+    tilt&&tilt>1&&tilt<10?`This photo is tilted about ${tilt}°. Click Straighten in the toolbar at the top, then drag a line along the horizon or any edge that should be level.`:'Check that the horizon or any wall edges look level. If not, click Straighten in the top toolbar and drag along something that should be straight.',
+    'In the top toolbar, set Overlay to Thirds.',
+    'Drag the crop edges until your subject\'s face (or the athlete\'s upper body) sits on one of the four points where the lines cross. Leave a little space above the head, and more space on the side the subject is facing or moving toward.',
+    'Press Enter to apply.'],'The subject sits on a thirds point and the frame is level.');
+  st('Set the brightness: Exposure',ADJ('Exposure'),[`Exposure: ${(P.exp>=0?'+':'−')+Math.abs(P.exp).toFixed(1)} stops`+(Math.abs(P.exp)<.15?' (already close, so leave it at 0)':''),'Leave Offset and Gamma alone.'],
+    `The overall brightness feels right for "${v.name}". Watch the brightest spots: if skin or white clothing turns pure white, back off.`);
+  st('Shape the light: Shadows / Highlights',ADJ('Shadows / Highlights'),[`Shadows: ${sg(P.sh*100)}`,`Highlights: ${sg(P.hl*100)}`],P.sh<0?'Darker, richer shadows.':'More detail in dark clothing and hair, and softer bright areas.');
+  const wbv=Math.max(-100,Math.min(100,P.temp*30+(P.mw||0)*250));
+  if(Math.abs(wbv)>=1)st('Set the color temperature: White Balance',ADJ('White Balance'),[`White Balance: ${sg(wbv)} ${wbv>0?'(warmer)':'(cooler)'}`+(P.match?' (includes matching to your hero photo)':''),'Tint: 0. Nudge it only if skin looks green (slide toward magenta) or pink (slide toward green).'],'Skin still looks like healthy skin. Warmth should feel like light, not like a filter.');
+  if(v.bw)st('Convert to black and white',ADJ('Black & White'),hl,'Skin is bright, the sky or background is darker, and the subject leads the eye.');
+  else{
+    if(!v.natural)st('Set the color strength: Vibrance',ADJ('Vibrance'),[`Vibrance: ${sg(P.sat*35)}`,`Saturation: ${sg(P.sat*12)}`],'Colors fit the look, and skin hasn\'t gone orange.');
+    if(hl.length)st('Tune individual colors: HSL',ADJ('HSL'),['Click a color circle at the top of the panel (Reds, Yellows, Greens, Cyans, Blues, Magentas), then move that color\'s sliders:',...hl],'Background colors support the subject instead of competing with them.');
+  }
+  if(v.curve)st('Add contrast: Curves',ADJ('Curves'),[`Shape the line as ${v.curve}.`,'To add a point, click on the line. To remove one, drag it off the graph.',...(P.fade>.03?[`For the faded look, drag the bottom-left end point straight up to about ${Math.round(P.fade*100)}% on the left scale.`]:[])],'More depth, without crushing the hair or losing detail in clothing.');
+  if(v.shape){
+    st('Shape the light: darken everything the light doesn\'t touch',ADJ('Curves'),[
+      'Drag the middle of the line down about 20–30%. The whole photo goes dark. That\'s expected.',
+      'With the Curves layer selected, press Ctrl/Cmd+I to invert its mask to black, so the photo looks normal again.',
+      'Press B for the Paint Brush. Pick white, Hardness 0%, Opacity 20–30%, and a big brush. Paint over the areas the light does NOT reach: corners, walls, the floor away from the window, the far background. Build it up in several soft passes.',
+      'Rename the layer "Burn shadows".'],'The surroundings fall into rich shadow, and the eye goes straight to where the light lands.');
+    st('Shape the light: brighten where the light lands',ADJ('Curves'),[
+      'Drag the middle of the line up about 10–15%, then press Ctrl/Cmd+I to make the mask black.',
+      'Paint with white at Opacity 15–25% only where real light falls, like the side of the face nearest the light, shoulders, the veil, or the sun streaks on the floor. Follow the direction the light travels.',
+      'If your version of Affinity has the Tone Brush, you can paint these brighter and darker areas directly instead. Use Brightness −20 to −40% for shadows and +10 to +20% for light.',
+      'Rename the layer "Dodge light".'],'Light looks like it pours in from one direction and wraps around the subject. It should look natural, not like a spotlight.');
+  }
+  if(!v.bw&&(P.split[0][1]>.02||P.split[1][1]>.02))st('Tint the highlights and shadows: Split Toning',ADJ('Split Toning'),[`Highlights: hue ${P.split[1][0]}°, saturation ${Math.round(P.split[1][1]*100)}%`,`Shadows: hue ${P.split[0][0]}°, saturation ${Math.round(P.split[0][1]*100)}%`,'Balance: 0, then slide toward whichever tint you want to lead'],'A subtle color mood. If you notice the tint right away, lower both saturations.');
+  if(fixOn.has('white')){const t=whiteTint||[0,0,0],cl=v=>Math.max(-30,Math.min(30,Math.round(v)));
+    const cy=cl(t[0]*260),mg=cl(t[1]*260),yl=cl(t[2]*260);
+    st('Fix: white clothing turned a color',ADJ('Selective Colour'),[
+      'In the Colours dropdown at the top of the panel, choose Whites.',
+      `Set Cyan ${cy>=0?'+':''}${cy}%, Magenta ${mg>=0?'+':''}${mg}%, Yellow ${yl>=0?'+':''}${yl}%. These numbers are measured from how this look tinted the whites in your photo.`,
+      'Switch the dropdown to Neutrals and use about half those numbers if light gray areas of the shirt are still tinted.',
+      'Also good: on your Split Toning layer, click the gear icon in the Layers panel (Blend Options). Drag the right end of the Source Layer Ranges line down, so the look stops tinting the brightest tones.'],
+      'The shirt reads clean white again, while the rest of the photo keeps the look.');}
+  const merged='Press Ctrl+Alt+Shift+E (Cmd+Option+Shift+E on Mac), or use Layer ▸ Merge Visible, to make one new layer on top that includes every edit so far.';
+  if(fixOn.has('noise'))st('Fix: grainy or noisy photo',p.raw?'Best for RAW: in the Develop studio, open the Details panel.':'Layer ▸ New Live Filter Layer ▸ Noise ▸ Denoise.',[
+    ...(p.raw?[`Noise Reduction: Luminance about ${Math.round(15+35*(+$('noiseAmt').value/100))}%, Colour about ${Math.round(25+40*(+$('noiseAmt').value/100))}%. Then click Develop.`]:[`Luminance about ${Math.round(15+35*(+$('noiseAmt').value/100))}% and Colour about ${Math.round(25+40*(+$('noiseAmt').value/100))}%. Leave Luminance Details around 50% so edges stay sharp.`]),
+    'Do this first, before sharpening, so you don\'t sharpen the grain.',
+    'Zoom to 100% on a smooth area like sky, skin or a wall, and stop as soon as the speckles calm down. Too much makes skin look plastic.'],'Smooth, clean tones with no colored speckles, while eyelashes and hair still look sharp.');
+  if(fixOn.has('skin')){const sk=skinInfo||{};const dh=sk.dh||0,sf=sk.sf||1;
+    st('Fix: skin color',ADJ('HSL'),[
+    sk.hue!=null?`Measured skin: hue ${sk.hue}°, saturation ${sk.sat}%, which reads as ${sk.tone}.`:'Select the skin first if needed.',
+    'Click the Reds circle, then drag its range on the color wheel toward orange so it covers skin (or use the picker on a cheek).',
+    `Set hue ${dh>=0?'+':'−'}${Math.abs(dh)}° and saturation ${sf>=1?'+':'−'}${Math.abs(Math.round((sf-1)*100))}%.`,
+    'If it also changes red clothing or lips too much: load your subject selection first, then make the HSL layer, or paint black on its mask over those areas.',
+    'Gray skin from a teal or cool look: also lower the shadow saturation on your Split Toning layer.'],'Skin looks warm and healthy, not orange, pink or gray.');}
+  if(fixOn.has('smooth'))st('Fix: smooth skin',merged,[
+    `Filters ▸ Blur ▸ Bilateral Blur on the merged layer: Radius about ${Math.round(6+10*(+$('smoothAmt').value/100))} px, Tolerance 20–30%. Bilateral Blur smooths skin but keeps edges.`,
+    'Click Mask Layer, press Ctrl/Cmd+I to make the mask black, then press B and paint white at 50% opacity over skin only: cheeks, forehead, chin, neck. Skip the eyes, brows, lips, nostrils and hairline.',
+    `Lower the layer opacity to about ${Math.round(30+40*(+$('smoothAmt').value/100))}%. Real skin texture should still show at 100% zoom.`,
+    'For a stray blemish, use the Healing Brush (J) and Alt/Option+click clean skin nearby before smoothing.'],'Soft, even skin that still looks real, with pores visible up close and crisp eyes and lashes.');
+  if(false)st('Fix: skin color',ADJ('HSL'),[
+    'If skin looks orange: choose Oranges, saturation −10 to −15%.',
+    'If skin looks red or pink: choose Reds, hue +5° (toward yellow), saturation −10%.',
+    'If skin looks gray or greenish (common with teal looks): select the face, neck, arms and hands with the Selection Brush (W). Then click each look layer\'s mask (Split Toning, the HSL for greens) and use Edit ▸ Fill with black. Lower that layer\'s opacity slightly if the edge shows.'],
+    'Skin looks like healthy skin with the light on it: warm, but not orange.');
+  if(fixOn.has('blue'))st('Fix: jeans or blue clothing',('Press W for the Selection Brush and paint over the jeans or blue clothing.'),[
+    'Click the mask of the layer that changes blues (HSL or Split Toning). Use Edit ▸ Fill, choose black, and set the opacity to about 80%.',
+    'Repeat on any other look layer that shifts blues.'],'The denim looks like denim again. The sky can keep the look.');
+  if(fixOn.has('blown'))st('Fix: bright areas lost detail',p.raw?'Best fix for RAW: go back to the Develop studio (double-click the layer, or reopen the file).':ADJ('Shadows / Highlights'),[
+    ...(p.raw?['In Develop, drag Highlights to −60% or lower, then click Develop.']:['Highlights: −40 to −60%.']),
+    `${ADJ('Curves')}. Drag the top-right end point straight down to about 95%, so pure white becomes a soft white with detail.`],
+    'You can see folds in the white shirt and texture in clouds again.');
+  if(fixOn.has('face'))st('Fix: face is too dark','Press W for the Selection Brush and paint over each face (and neck). Hold Shift to add the next face to the same selection.',[
+    'Click Refine, set Feather to 10–15 px so the edge blends, then Apply.',
+    `${ADJ('Curves')}. Drag the middle of the line up about ${Math.max(2,Math.round(faceLift*45))}%. This amount is measured from how much darker the face is than it should be. Rename it "Face lift".`,
+    'If it looks pasted on, lower the layer opacity to 60–80%.'],'The face is the brightest skin in the frame and draws the eye first.');
+  if(fixOn.has('crushed'))st('Fix: shadows are too black',ADJ('Curves'),[
+    'Drag the bottom-left end point straight up about 3–6%.',
+    `Or use ${ADJ('Shadows / Highlights')} with Shadows at +15 to +25%.`],'Dark hair, jeans and barn wood keep their texture instead of turning solid black.');
+  if(fixOn.has('busy'))st('Fix: background is distracting','Select your subject with the Selection Brush (W), then Select ▸ Invert Pixel Selection (Ctrl/Cmd+Shift+I).',[
+    `${ADJ('Curves')}. Drag the middle of the line down about 12%.`,
+    `Load and invert the selection again, then ${ADJ('HSL')} with Master saturation at −25%.`,
+    'Soften both masks with Filters ▸ Blur ▸ Gaussian Blur at 8 px so there\'s no hard edge.'],'The background steps back, and the eye goes straight to your subject.');
+  if(fixOn.has('strong'))st('Fix: the look is too strong','In the Layers panel, click the first look layer, then Shift+click the last one (Exposure through Split Toning).',[
+    'Press Ctrl+G (Cmd+G on Mac) to put them in a group.',
+    'Lower the group\'s opacity to 60–70%. Every look setting fades together, and you can fine-tune it later.'],'The look feels like a mood, not a filter.');
+  if(on('fxPop')||on('fxBlur')||on('fxGlow')||on('fxHaze')){
+    st('Select your subject (you will reuse this selection)','Fastest: if your version of Affinity has Select ▸ Select Subject, use it and skip to the Refine step below. Otherwise press W for the Selection Brush tool.',[
+      'In the top toolbar, tick "Snap to edges" and set the width to about the size of a fingertip on the photo.',
+      'Paint over your subject: face, hair, body and clothing. Hold Alt (Option on Mac) and paint to remove areas that got picked up by mistake.',
+      'Click Refine in the top toolbar. Paint over flyaway hair with the Matte brush, set Output to Selection, and click Apply.',
+      'Keep the selection active (marching ants) for the next step.'],'Marching ants trace closely around your subject, including hair.');
+  }
+  if(on('fxPop')){
+    st('Make the subject stand out: lift and sharpen them','With the subject still selected:',[
+      `${ADJ('Curves')}. Affinity turns your selection into a mask automatically, so this only affects the subject. Drag the middle of the line up a little, about 5–8%. Rename this layer "Subject lift".`,
+      'Protect white clothing: with "Subject lift" selected, click the gear icon in the Layers panel (Blend Options). Drag the right end of the Source Layer Ranges line down to about 30%, so the brightest whites aren\'t lifted any further. Do the same on "Subject sharpen" if white fabric looks gritty.',
+      'Later, to get the selection back: Ctrl+click (Cmd+click on Mac) the small mask thumbnail on "Subject lift". Do that now.',
+      `Layer ▸ New Live Filter Layer ▸ Sharpen ▸ Unsharp Mask. Radius 0.8–1 px, Factor ${(.35+.45*(+$('sharpAmt').value)/100).toFixed(1)}, Threshold 4–6%. Rename it "Subject sharpen".`,
+      ...(shpUsed?['Keep this whole-subject sharpening light. The elements you painted each get their own step next.']:['To sharpen only certain parts, use the Elements to enhance painter in the look studio. Each element you paint gets its own step here.']),
+      'Judge sharpening only at 100% zoom (Ctrl/Cmd+1), on the eyes and eyelashes. If you see bright outlines along edges or gritty skin, lower the Factor. Zoomed out, sharpening always looks wrong.',
+      'For extra clarity without fuzz: Layer ▸ New Live Filter Layer ▸ Sharpen ▸ Clarity at only +10 to +20%, on the same subject mask. More than that makes skin look crunchy.'],
+    'The subject looks slightly brighter and crisper than everything else. Toggle the layers\' eye icons on and off to compare.');
+    st('Make the subject stand out: quiet the background','Load the subject selection (Ctrl/Cmd+click the "Subject lift" mask), then Select ▸ Invert Pixel Selection (Ctrl/Cmd+Shift+I).',[
+      `${ADJ('Curves')}. Drag the middle of the line down about 10–15%. Rename it "Background darken".`,
+      `Load and invert the selection again, then ${ADJ('HSL')}. Master saturation −20%. Rename it "Background mute".`,
+      'If the edge around the subject looks harsh, click the mask on each background layer and run Filters ▸ Blur ▸ Gaussian Blur at 6–10 px to soften it.'],
+    'The background steps back: a bit darker and calmer, while the subject pops forward.');
+  }
+  const SEL=what=>`Press W for the Selection Brush (tick Snap to edges, small brush) and paint over ${what}. Hold Alt (Option on Mac) to remove spill. Click Refine, set Feather to 1–3 px, set Output to Selection, then Apply.`;
+  const RELOAD=n=>`Ctrl/Cmd+click the "${n}" layer's mask to reload the same selection.`;
+  const pct=(v,a)=>Math.round(v*a*100);
+  Object.keys(elems).forEach(n=>{const E=ELEM[n],a=elems[n].amt/100,lc=n.toLowerCase(),L=[];
+    const sharpen=`Layer ▸ New Live Filter Layer ▸ Sharpen ▸ Unsharp Mask: Radius ${E.r} px, Factor ${(E.f*a).toFixed(1)}, Threshold ${E.t}%. Your selection becomes its mask. Rename it "${n} sharpen".`;
+    let first,see;
+    if(n==='Eyes'){first=SEL('only the colored irises of both eyes, not the whites');
+      L.push(`${ADJ('Curves')}: drag the middle up about ${pct(E.lift,a)}%. Rename it "Iris brighten".`,
+        `${RELOAD('Iris brighten')} Then ${ADJ('HSL')}: Master saturation +${pct(E.sat,a)}%. Rename it "Iris color".`,
+        'Make a new selection of just the whites of the eyes. '+`${ADJ('HSL')}: Master saturation −30%, luminance +${pct(E.whites,a)}%. Keep it subtle, because bright white eyes look fake.`,
+        'Catchlights: press O for the Dodge Brush, set Tonal Range to Highlights and Exposure to 20%, and dab once on each catchlight (the reflected light dot).',
+        'Select the lashes and iris edges again and add the sharpening: '+sharpen);
+      see='Eyes that glow with color and life: clear irises, clean (not glowing) whites, crisp lashes and a sparkle of light.';}
+    else if(E.sparkle){first=SEL(`the ${lc}, including the stone and band`);
+      L.push(sharpen,`${RELOAD(n+' sharpen')} Then ${ADJ('Curves')} with a steep S-curve (shadows down, highlights up about ${pct(E.con,a)}%) so the metal and facets pop. Rename it "${n} contrast".`,
+        'Sparkle: click the New Pixel Layer button and set its blend mode to Add (or Screen). Press B, choose white, Hardness 0%, and a brush about the size of the stone. Click once on the brightest glint.',
+        'Shrink the brush to 1–2 px with Hardness 100%. Click just left of the glint, then hold Shift and click just right of it to draw a straight line. Do the same vertically, then make two shorter diagonals.',
+        'Layer ▸ New Live Filter Layer ▸ Blur ▸ Gaussian Blur at 0.5–1 px, and set the layer opacity to 50–70%. One sparkle on the main stone is classy. Several look like clip art.');
+      see=`The ${lc} catches the eye first: crisp facets, bright metal and one tasteful starburst on the brightest glint.`;}
+    else if(E.glow){first=`Press W for the Selection Brush and paint the sky, or use a soft gradient: make a new Curves layer, press G for the Gradient tool, and drag on its mask from the horizon up.`;
+      L.push(`${ADJ('White Balance')} on the sky only (reload the selection first): about +${pct(E.warm*.6,a)}% warmer.`,
+        `${ADJ('HSL')} on the sky: Reds (drag the range toward orange) and Yellows saturation +${pct(E.sat,a)}%, Magentas +${Math.round(pct(E.sat,a)/2)}% for pink clouds.`,
+        `${ADJ('Curves')} on the sky: a gentle S-curve (+${pct(E.con,a)}%) to bring out cloud drama.`,
+        'Glow: press Ctrl+Alt+Shift+E (Cmd+Option+Shift+E) to merge, then add a Gaussian Blur of 40 px. Set blend mode Screen at 15–25% opacity, and mask it to the area around the sun.');
+      see='A rich, glowing sunset with color in the clouds, while the subject and skin still look natural.';}
+    else{first=SEL(`the ${lc}`);
+      if(E.f)L.push(sharpen);
+      if(E.lift)L.push(`${RELOAD(n+' sharpen')} Then ${ADJ('Curves')}: drag the middle up about ${pct(E.lift,a)}%.`);
+      if(E.sat)L.push(`${E.f?RELOAD(n+' sharpen')+' Then ':''}${ADJ('HSL')}: saturation +${pct(E.sat,a)}% on the main color${n==='Flowers or bouquet'?' of the flowers. Click that color\'s circle so greens and skin aren\'t affected':n==='Jersey and number'?' (the team color)':''}.`);
+      if(E.whites)L.push(`Teeth: select just the teeth, then ${ADJ('HSL')}: Yellows saturation −20 to −30%, luminance +${pct(E.whites,a)}%. Stop before they look bright white.`);
+      if(E.shine)L.push(`Shine: press O for the Dodge Brush, set Tonal Range to Highlights and Exposure to 10–15%, and brush along the hair's natural highlights in the direction it flows.`);
+      if(E.con)L.push(`For pop: ${ADJ('Curves')} with a small S-curve (about +${pct(E.con,a)}%), on the same selection.`);
+      see=`The ${lc} stand out clearly, while still looking like part of the photo.`;}
+    L.push('Zoom to 100% and toggle each layer\'s eye icon. The wow should make people look, not make them notice editing. If it does, lower the layer opacities.');
+    st(`Wow feature: ${n}`,first,L,see);});
+  if(P.vig>.05)st('Add a vignette','Layer ▸ New Live Filter Layer ▸ Colours ▸ Vignette.',[`Exposure about −${(P.vig*1.6).toFixed(1)}, Hardness low (soft), Scale so the darkening starts just outside your subject.`],'The edges get quietly darker and pull the eye toward the subject.');
+  if(on('fxBlur'))st('Creative: background blur (bokeh)',merged,[
+    'Load the subject selection and invert it (as above). With the merged layer selected, click the Mask Layer button at the bottom of the Layers panel. Now that layer only covers the background.',
+    `Select the merged layer\'s photo thumbnail (not the mask). Layer ▸ New Live Filter Layer ▸ Blur ▸ Lens Blur, radius about ${Math.round(4+(+$('blurAmt').value)*.35)} px. Start low, because real lenses blur gently.`,
+    `Feather the edge so there's no cut-out look: click the mask thumbnail, then Filters ▸ Blur ▸ Gaussian Blur at about ${Math.round(6+(+$('feather').value)*.4)} px.`,
+    ...($('ground').checked?['Make it look like a real lens: press G for the Gradient tool, click the mask, and drag from the bottom of the photo up to the subject\'s knees with a black-to-white gradient. Then paint the mask with a soft white brush (opacity 50%) to add the subject back. The ground near their feet stays mostly sharp and the blur grows with distance.']:[])],
+  'The background softens gradually with no hard edge around hair or shoulders, and the subject stays crisp.');
+  const LP=lastLight?`${lastLight[1]<.33?'top':lastLight[1]>.66?'bottom':'middle'} ${lastLight[0]<.33?'left':lastLight[0]>.66?'right':'center'}`:'brightest area';
+  if(on('fxGlow'))st('Creative: soft glow from the light',merged,[
+    'Select ▸ Tonal Range ▸ Select Highlights, then press Ctrl/Cmd+J to copy only the bright areas onto their own layer. Press Ctrl/Cmd+D to deselect.',
+    `Filters ▸ Blur ▸ Gaussian Blur at ${Math.round(15+25*fs('fxGlow'))} px on that layer.`,
+    `Set the blend mode to Screen and opacity to about ${Math.round(25+30*fs('fxGlow'))}%. Only bright things glow, the way real light blooms in a lens.`,
+    'If the face gets hazy, click Mask Layer and paint black over the eyes at 50%.'],'Highlights softly bloom into the air around them while the shadows stay rich and the eyes stay crisp.');
+  if(on('fxHaze'))st('Creative: atmospheric haze','Click the New Pixel Layer button and name it "Haze".',[
+    `Alt/Option+click the brightest part of the light to pick its color (the light is around the ${LP}), then Edit ▸ Fill.`,
+    `Set the blend mode to Screen at about ${Math.round(10+18*fs('fxHaze'))}% opacity.`,
+    'Click Mask Layer. Load your subject selection (Ctrl/Cmd+click the "Subject lift" mask), then Edit ▸ Fill with black, so the haze sits behind the subject, not on them.',
+    'Press G for the Gradient tool, choose Radial, and set the mode to Lighten if you have it. Drag from the light outward on the mask, so the haze is thickest near the light and thins out away from it.'],'Air you can feel: the background softens and takes on the light\'s color, while the subject stays clear in front.');
+  if(on('fxOrbs'))st('Creative: bokeh from real background lights',merged,[
+    'Select ▸ Tonal Range ▸ Select Highlights, press Ctrl/Cmd+J, then Ctrl/Cmd+D. Now you have a layer of just the bright spots: lights, sun through leaves, reflections.',
+    `Layer ▸ New Live Filter Layer ▸ Blur ▸ Lens Blur at ${Math.round(20+30*fs('fxOrbs'))} px. Lens Blur turns each bright point into a round disc in its own color, which is exactly how real bokeh forms.`,
+    'Set the blend mode to Screen at 50–80% opacity.',
+    'Click Mask Layer, load the subject selection, and fill it black, so the orbs stay behind your subject.',
+    orbCount?`The preview found ${orbCount} bright spots to turn into orbs.`:'This photo has few bright spots in the background. Bokeh works best with lights, sun through leaves or sparkling water behind the subject.'],'Round, soft orbs that sit where real lights were, in the scene\'s own colors, behind your subject.');
+  if(on('fxFlare'))st('Creative: sun flare at the light source',`Click the New Pixel Layer button, name it "Flare", and set the blend mode to Screen. Your light is around the ${LP}.`,[
+    'Alt/Option+click the light source to pick its color, then make it slightly warmer and paler.',
+    `Press B. Set Hardness 0% and Opacity 30%, and make the brush very large (about ${Math.round(40+40*fs('fxFlare'))}% of the photo's width). Click once on the light source.`,
+    'Make the brush about a third that size, set Opacity 50%, and click once more on the same spot for the bright core.',
+    `Real flare also lowers contrast nearby: ${ADJ('Curves')}, drag the bottom-left point up about 8%, then use a Radial gradient on its mask from the light outward.`,
+    'Optional lens ghosts: add another Screen layer and paint 2–3 small soft circles at 10–15% opacity along an imaginary line from the light through the center of the photo.'],'Light that washes softly over the area near the sun, a little hazy and warm, as if the lens is looking into it.');
+  if(on('fxGrad'))st('Creative: graduated sky',ADJ('Curves'),[
+    'Drag the middle of the line down about 15–20%. The whole photo darkens for now.',
+    'Press G for the Gradient tool and click this layer\'s mask. Drag from just below the horizon straight up into the sky (hold Shift to keep it straight). Below the horizon goes back to normal, and the sky darkens gradually toward the top.',
+    'If the gradient darkens your subject\'s head, press B and paint black on the mask over them at 100%.',
+    'Optional: add a White Balance layer using the same gradient mask, slightly warmer for a sunset or cooler for a moody sky.'],'A richer, more dramatic sky that fades naturally into the land, with no visible line.');
+  if(on('fxSpill'))st('Creative: light spill from a bright opening',`The light source in this photo is around the ${LP}.`,[
+    'Click the New Pixel Layer button, set its blend mode to Screen, and name it "Light spill".',
+    'Press B for the Paint Brush. Choose a warm orange-gold (sample the brightest part of the opening with Alt/Option+click, then pick a slightly more orange shade). Set Hardness 0%, Opacity 25%, and a very large brush.',
+    'Paint a few soft passes starting at the opening and fanning outward onto the frame, the floor and anything the light would hit. Keep it strongest at the source.',
+    `${ADJ('Curves')}: lift the middle 8–10%. Press G for the Gradient tool, choose Radial in the top toolbar, and drag from the light source outward on its mask, so things closest to the light get brighter.`,
+    'Lower the "Light spill" layer opacity until it feels like real light, usually 40–70%.'],'Light pours out of the opening and wraps around the edges of the frame and the floor.');
+  if(on('fxRays'))st('Creative: light rays and sunburst','Best in camera: shoot into the sun at f/11–f/16 with the sun partly hidden behind an edge (a tree, a shoulder, a rock) for a natural starburst. In editing:',[
+    'Press Ctrl+Alt+Shift+E (Cmd+Option+Shift+E) to merge everything onto a new layer.',
+    'Select ▸ Tonal Range ▸ Select Highlights, press Ctrl/Cmd+J to copy just the bright areas onto their own layer, then Ctrl/Cmd+D to deselect.',
+    `On that highlights layer: Filters ▸ Blur ▸ Zoom Blur, and drag its center onto the light source (around the ${LP}). Use a strong amount, so the bright areas stretch into rays.`,
+    'Set the layer\'s blend mode to Screen and its opacity to 30–60%. Add a mask and paint black anywhere rays shouldn\'t fall, like across a face.',
+    'Optional starburst: use the same hand-drawn sparkle method as the ring sparkle, but larger, centered on the sun.'],'Soft beams of light streaming from the source, as if through mist or leaves.');
+  if(on('fxFore'))st('Creative: foreground blur (shoot-through look)','Best in camera: hold a flower, leaves or grass right against the lens edge and shoot through it with a wide aperture. In editing:',[
+    'Press Ctrl+Alt+Shift+E (Cmd+Option+Shift+E) to merge everything onto a new layer, then Layer ▸ New Live Filter Layer ▸ Blur ▸ Lens Blur at 20–35 px.',
+    'Click Mask Layer, press Ctrl/Cmd+I to make the mask black, then paint white with a big soft brush along the bottom edge and corners only.',
+    'For soft color blobs in front: add a New Pixel Layer (blend mode Screen). Paint a few big soft dabs in colors sampled from the scene (pinks, greens, warm light) near the edges, then blur it 20–40 px at 40–60% opacity.'],'The edges melt into soft color, so the viewer feels like they\'re peeking in at your subject.');
+  if(on('fxReflect')&&$('reflType').value==='floor')st('Creative: glossy floor reflection (court, gym, stage)','Load your subject selection (Ctrl/Cmd+click the "Subject lift" mask, or select the subject again with the Selection Brush).',[
+    'Press Ctrl+Shift+C (Cmd+Shift+C on Mac) to copy everything visible inside the selection, then Ctrl/Cmd+V to paste it as a new layer. Name it "Reflection".',
+    'Layer ▸ Transform ▸ Flip Vertical.',
+    'Press V for the Move tool and drag the reflection straight down (hold Shift) until the soles of the shoes touch the soles in the photo exactly. If one foot is lifted, line up the foot that\'s on the floor. You can also rotate the reflection slightly so both contact points meet.',
+    `Set the layer opacity to about ${$('reflOp').value}%. Real court and gym floors only reflect faintly.`,
+    `Add a Gaussian Blur live filter at 1–3 px, because polished wood blurs reflections a little.`,
+    `Click Mask Layer, press G for the Gradient tool, and drag from the feet down about ${Math.round(8+25*+$('reflLen').value/100)}% of the photo\\'s height, white to black, so the reflection fades out quickly.`,
+    'Paint black on the mask anywhere the reflection would cross something that isn\'t shiny floor, like a mat, the out-of-bounds paint or a bag.',
+    'Try the blend mode Overlay or Soft Light instead of Normal, so the court\'s wood grain and lines show through the reflection.'],'A faint, believable reflection that starts exactly at the feet and fades quickly, with the floor\'s grain and lines still showing through.');
+  else if(on('fxReflect'))st('Creative: add a water reflection','Decide where the water starts. Your waterline is at about '+$('waterline').value+'% down the photo.',[
+    'If you need more room below, go to Document ▸ Resize Canvas, anchor at the top, and add height to the bottom.',
+    'Press Ctrl+Alt+Shift+E (Cmd+Option+Shift+E on Mac) to merge everything into a new layer, then Layer ▸ Transform ▸ Flip Vertical.',
+    'Press V for the Move tool and drag the flipped layer straight down (hold Shift to keep it lined up) until its top edge meets the waterline exactly, so the feet or shoreline touch their reflection.',
+    `On the flipped layer, ${ADJ('Exposure')} at about −0.5 stops, because real reflections are darker. Then Layer ▸ New Live Filter Layer ▸ Blur ▸ Gaussian Blur at 1–2 px.`,
+    'For water texture, Layer ▸ New Live Filter Layer ▸ Distort ▸ Ripple at a very low amount. Skip it for a still, glassy puddle.',
+    'Click Mask Layer on the flipped layer and paint black with a soft brush anywhere the reflection should not be, like dry ground or rocks in front of the water.'],
+    'A reflection that lines up exactly at the waterline, a little darker and softer than the real scene.');
+  if(on('fxGrain'))st('Creative: film grain','Layer ▸ New Live Filter Layer ▸ Noise ▸ Add Noise.',[`Intensity about ${Math.max(2,Math.round(2+5*fs('fxGrain')))}%, tick Monochrome, and keep it as the very top layer.`,'Grain is added last, after any resizing, so it stays fine.'],'Fine texture at 100% zoom that barely shows when zoomed out.');
+  st('Final check and export','Zoom to 100% (Ctrl/Cmd+1) on the eyes.',[v.tip,'Click each layer\'s eye icon off and on to check that nothing overdoes it. Lower the opacity on any layer that feels too strong.','File ▸ Export ▸ JPEG. Quality 92%, color profile sRGB. For galleries and social media, set the long edge to 2048 px. For prints, export full size. Shrinking a photo softens it, so if a 2048 px export looks soft, raise the Unsharp Mask Factor a little just for that export.','File ▸ Save as well, so all your layers stay editable for later changes.'],'A finished photo, and a layered file you can come back to.');
+  $('recipeTitle').textContent=(matched?'Matched to session look · ':'')+`Step by step in Affinity: ${v.name}${k!==1?` at ${Math.round(k*100)}%`:''}`;
+  const was=new Set([...document.querySelectorAll('.stp')].filter(e=>e.querySelector('input').checked).map(e=>e.dataset.t));
+  $('recipe').innerHTML=S.map((x,i)=>`<div class="stp" data-t="${esc(x.t)}"><label class="done"><input type="checkbox" id="done${i}" aria-label="Mark step ${i+1} done"></label><div><h4>Step ${i+1}. ${esc(x.t)}</h4><p class="where">${esc(x.where)}</p><ol>${x.todo.map(t=>`<li>${esc(t)}</li>`).join('')}</ol><p class="see"><b>What you should see:</b> ${esc(x.see)}</p></div></div>`).join('');
+  document.querySelectorAll('.stp').forEach(e=>{if(was.has(e.dataset.t))e.querySelector('input').checked=true;});
+  $('recipe').dataset.text=`${p.name} — ${v.name}\n\n`+S.map((x,i)=>`STEP ${i+1}. ${x.t}\n${x.where}\n${x.todo.map(t=>'  • '+t).join('\n')}\n  → ${x.see}`).join('\n\n');
+}
+
+/* ---------- events ---------- */
+const drop=$('drop');
+['dragenter','dragover'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.add('over');}));
+['dragleave','drop'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.remove('over');}));
+drop.addEventListener('drop',ev=>addFiles(ev.dataTransfer.files));
+addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){if(current&&base)dirty.add(current);if(dirty.size)saveNow();}});
+addEventListener('pagehide',()=>{if(current&&base)dirty.add(current);if(dirty.size)saveNow();});
+$('files').addEventListener('change',e=>{addFiles(e.target.files);e.target.value='';});
+$('clear').addEventListener('click',()=>{if(busy)return;if(photos.length&&!confirmClear){confirmClear=true;$('clear').textContent='Click again to unload these photos';setTimeout(()=>{confirmClear=false;$('clear').textContent='Unload photos';},3000);return;}confirmClear=false;$('clear').textContent='Unload photos';photos.forEach(p=>URL.revokeObjectURL(p.url));photos=[];groups=[];base=null;$('results').style.display='none';$('studio').style.display='none';$('status').textContent='New session started.';});
+document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>{view=b.dataset.tab;document.querySelectorAll('[data-tab]').forEach(x=>x.setAttribute('aria-pressed',x===b));render();}));
+$('topN').addEventListener('input',e=>{$('topNv').textContent=e.target.value;render();});
+$('strict').addEventListener('change',build);
+$('onlyStars').addEventListener('change',render);
+$('view').addEventListener('click',e=>{
+  const st=e.target.closest('[data-star]'),op=e.target.closest('[data-open]'),pk=e.target.closest('[data-pick]');
+  if(st){const p=photos[+st.dataset.star];p.star=!p.star;markDirty(p);render();return;}
+  if(op){openStudio(photos[+op.dataset.open]);return;}
+  if(pk){const[g,id]=pk.dataset.pick.split(':').map(Number);groups[g-1].items.forEach(q=>q.userPick=false);photos[id].userPick=true;groups[g-1].pick=photos[id];groups[g-1].items.forEach(markDirty);render();}
+});
+function copyText(t,box){box.value=t;navigator.clipboard.writeText(t).then(()=>{box.style.display='none';},()=>{box.style.display='block';box.select();});}
+$('copyPicks').addEventListener('click',()=>{const s=photos.filter(p=>p.star);const l=(s.length?s:groups.map(g=>g.pick).filter(p=>p.verdict==='Keep').sort((a,b)=>b.score-a.score).slice(0,+$('topN').value)).map(p=>p.name);copyText(l.join('\n'),$('copyOut'));$('copyPicks').textContent=`Copied ${l.length} names`;setTimeout(()=>$('copyPicks').textContent='Copy file names',2000);});
+$('copyRecipe').addEventListener('click',()=>{copyText($('recipe').dataset.text||'',$('recipeOut'));$('copyRecipe').textContent='Copied';setTimeout(()=>$('copyRecipe').textContent='Copy recipe',2000);});
+const SLIDERS=['fxOrbsS','fxFlareS','fxGlowS','fxHazeS','fxGrainS','fxSpillS','fxRaysS','amt','warmth','blurAmt','feather','sharpAmt','maskSize','reflOp','reflLen'],SELS=['reflType'],CHECKS=['combine','fxPop','fxBlur','fxOrbs','fxFlare','fxGlow','fxHaze','fxGrain','fxReflect','fxSpill','fxRays','fxGrad','fxFore','ground'];
+function loadSession(){try{const j=JSON.parse(localStorage.getItem('cullSessionLook')||'null');if(j&&j.target)session=j;}catch(e){}}
+function showSession(){
+  $('sessInfo').innerHTML=session?`<img src="${session.thumb}" alt="">Session look from <b>${esc(session.heroName)}</b>: ${esc(session.lookName)}`:'Edit one strong photo until you love it, then save it as your session look. Every photo you open after that starts with the same look and is matched to it.';
+  $('sessCheck').disabled=!session;$('sessClear').disabled=!session;}
+function applySession(){
+  if(!session||!$('sessOn').checked)return;
+  SLIDERS.forEach(id=>{if(id in session.sl){$(id).value=session.sl[id];const l=$(id+'v');if(l)l.textContent=session.sl[id]+(id==='amt'?'%':'');}});
+  CHECKS.forEach(id=>{if(id in session.ck)$(id).checked=session.ck[id];});
+  if(session.sel)SELS.forEach(id=>{if(id in session.sel)$(id).value=session.sel[id];});
+  mix={...session.mix};vibe=session.vibe;fixOn.clear();session.fixes.forEach(f=>fixOn.add(f));
+  $('fixes').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',fixOn.has(b.dataset.fix)));
+  $('faceBox').style.display=fixOn.has('face')?'block':'none';$('noiseBox').style.display=fixOn.has('noise')?'block':'none';$('smoothBox').style.display=fixOn.has('smooth')?'block':'none';
+  renderMix();
+}
+$('sessSave').addEventListener('click',()=>{
+  if(!base||!lastOut)return;
+  const c=document.createElement('canvas'),sc=160/Math.max($('cv').width,$('cv').height);c.width=Math.round($('cv').width*sc);c.height=Math.round($('cv').height*sc);c.getContext('2d').drawImage($('cv'),0,0,c.width,c.height);
+  session={heroName:current.name,thumb:c.toDataURL('image/jpeg',.7),lookName:getV().name+(+$('warmth').value?` · warmth ${$('warmth').value}`:''),target:{mean:lastOut.mean,warm:lastOut.warm},
+    sl:Object.fromEntries(SLIDERS.map(id=>[id,+$(id).value])),ck:Object.fromEntries(CHECKS.map(id=>[id,$(id).checked])),sel:Object.fromEntries(SELS.map(id=>[id,$(id).value])),mix:{...mix},vibe,fixes:[...fixOn]};
+  saveProjMeta().catch(()=>{});
+  $('sessOn').checked=true;showSession();$('sessSave').textContent='Saved ✓';setTimeout(()=>$('sessSave').textContent='Save this edit as my session look',1800);draw();});
+$('sessClear').addEventListener('click',()=>{session=null;saveProjMeta().catch(()=>{});$('consist').innerHTML='';showSession();draw();});
+$('sessOn').addEventListener('change',()=>{applySession();draw();});
+$('sessCheck').addEventListener('click',async()=>{
+  if(!session)return;
+  const list=(photos.some(p=>p.star)?photos.filter(p=>p.star):groups.map(g=>g.pick).filter(p=>p.verdict==='Keep')).slice(0,40);
+  if(!list.length){$('consist').innerHTML='<p class="note">Star some photos or run a batch first.</p>';return;}
+  $('consist').innerHTML=`<h3 style="font-size:18px;margin:0 0 4px">Consistency check</h3><p class="note" style="margin:0 0 8px">Your picks with the session look applied and matched. The markers show brightness and warmth before matching, compared with your hero (the center line). Click any photo to edit it.</p><div class="grid" id="cgrid"></div>`;
+  const keep={stats,base,current},was=$('sessOn').checked;$('sessOn').checked=true;applySession();
+  for(const p of list){
+    const img=new Image();img.src=p.url;await img.decode().catch(()=>{});
+    const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;c.getContext('2d').drawImage(img,0,0);
+    stats=analyze(c);const src=c.getContext('2d').getImageData(0,0,c.width,c.height);
+    let P=params(),out=grade(src,c.width,c.height,P);const m0=out.mean,w0=out.warm;
+    if(p.name!==session.heroName)out=matchTo(src,c.width,c.height,P,out);
+    c.getContext('2d').putImageData(out,0,0);
+    const bx=v=>Math.max(2,Math.min(98,50+v*50)),bd=Math.log2(m0/session.target.mean),wd=(w0-session.target.warm)*8;
+    const card=document.createElement('div');card.className='card';
+    card.innerHTML=`<button class="pic" data-open="${p.id}" style="width:100%" aria-label="Edit ${esc(p.name)}"></button><div class="info"><span class="name">${esc(p.name)}${p.name===session.heroName?' · hero':''}</span>
+      <span>Brightness</span><div class="cbar"><b></b><i style="left:${bx(bd)}%"></i></div><span>Warmth</span><div class="cbar"><b></b><i style="left:${bx(wd)}%"></i></div>
+      <span class="why">${Math.abs(bd)>.5||Math.abs(wd)>.5?'Shot in quite different light, so it may need hand-tuning.':'Matches well.'}</span></div>`;
+    card.querySelector('.pic').appendChild(c);$('cgrid').appendChild(card);
+    await new Promise(r=>setTimeout(r,0));
+  }
+  stats=keep.stats;base=keep.base;current=keep.current;$('sessOn').checked=was;
+});
+$('consist').addEventListener('click',e=>{const op=e.target.closest('[data-open]');if(op)openStudio(photos[+op.dataset.open]);});
+showSession();
+vb.addEventListener('click',e=>{const b=e.target.closest('[data-vibe]');if(!b)return;const k=b.dataset.vibe;
+  if($('combine').checked){if(k in mix){if(Object.keys(mix).length>1)delete mix[k];}else mix[k]=50;vibe=Object.keys(mix).sort((a,c)=>mix[c]-mix[a])[0];}
+  else{vibe=k;mix={[k]:100};}
+  renderMix();draw();});
+$('combine').addEventListener('change',()=>{if(!$('combine').checked){mix={[vibe]:100};}renderMix();draw();});
+$('mix').addEventListener('input',e=>{const k=e.target.dataset.mix;if(!k)return;mix[k]=+e.target.value;e.target.nextElementSibling.textContent=e.target.value;vibe=Object.keys(mix).sort((a,c)=>mix[c]-mix[a])[0];draw();});
+$('warmth').addEventListener('input',e=>{$('warmthv').textContent=e.target.value;draw();});
+$('amt').addEventListener('input',e=>{$('amtv').textContent=e.target.value+'%';draw();});
+document.querySelectorAll('.fx input,#fxPop,#showMask').forEach(i=>i.addEventListener('change',draw));
+const bf=$('before');
+bf.addEventListener('pointerdown',()=>{showBefore=true;paint();});
+['pointerup','pointerleave','pointercancel'].forEach(e=>bf.addEventListener(e,()=>{if(showBefore){showBefore=false;paint();}}));
+$('rotate').addEventListener('click',()=>{if(!current)return;current.rot=(current.rot+90)%360;current.saved=null;openStudio(current);});
+const cvp=e=>{const r=$('cv').getBoundingClientRect();return{x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height};};
+let painting=false,last=null;
+function brushRad(){const W=$('cv').width,H=$('cv').height;if(traceMode==='obj'||traceMode==='objx')return +$('obrush').value/1000*Math.max(W,H);return traceMode==='sharp'||traceMode==='unsharp'?+$('fbrush').value/1000*Math.max(W,H):+$('brush').value/100*Math.max(W,H);}
+function moveCursor(e){const c=$('bcur');if(!traceMode||traceMode==='face'||traceMode==='light'||traceMode==='cutpart'||!base){c.style.display='none';return;}
+  const r=$('cv').getBoundingClientRect(),sr=$('scroller').getBoundingClientRect(),d=brushRad()*2*r.width/$('cv').width;
+  c.style.display='block';c.style.width=c.style.height=d+'px';c.style.left=(e.clientX-sr.left+$('scroller').scrollLeft)+'px';c.style.top=(e.clientY-sr.top+$('scroller').scrollTop)+'px';}
+$('cv').addEventListener('pointermove',moveCursor);$('cv').addEventListener('pointerleave',()=>$('bcur').style.display='none');
+let zoom=1;
+document.querySelectorAll('[data-zoom]').forEach(b=>b.addEventListener('click',()=>{const sc=$('scroller'),old=zoom;zoom=+b.dataset.zoom;
+  document.querySelectorAll('[data-zoom]').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  const fx=(sc.scrollLeft+sc.clientWidth/2)/Math.max(1,sc.scrollWidth),fy=(sc.scrollTop+sc.clientHeight/2)/Math.max(1,sc.scrollHeight);
+  sc.classList.toggle('z',zoom>1);$('cv').style.width=zoom>1?(sc.clientWidth*zoom)+'px':'';
+  requestAnimationFrame(()=>{sc.scrollLeft=fx*sc.scrollWidth-sc.clientWidth/2;sc.scrollTop=fy*sc.scrollHeight-sc.clientHeight/2;});}));
+function dab(pt){
+  const W=$('cv').width,H=$('cv').height,rad=brushRad();
+  const sharpMode=traceMode==='sharp'||traceMode==='unsharp',objMode=traceMode==='obj'||traceMode==='objx';if(traceMode==='unsharp'&&!elems[$('elem').value])return;if(traceMode==='objx'&&!objs[objCur])return;
+  const c=(objMode?objCanvas():traceMode==='refine'?refC:traceMode==='add'?addC:traceMode==='erase'?eraC:elemCanvas($('elem').value)).getContext('2d');
+  c.globalCompositeOperation=traceMode==='unsharp'||traceMode==='objx'?'destination-out':'source-over';
+  const g=c.createRadialGradient(pt.x*W,pt.y*H,rad*.5,pt.x*W,pt.y*H,rad);g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(1,'rgba(255,255,255,0)');
+  const steps=last?Math.max(1,Math.ceil(Math.hypot((pt.x-last.x)*W,(pt.y-last.y)*H)/(rad*.3))):1;
+  for(let i=1;i<=steps;i++){const q=last?{x:last.x+(pt.x-last.x)*i/steps,y:last.y+(pt.y-last.y)*i/steps}:pt;
+    c.save();c.translate((q.x-pt.x)*W,(q.y-pt.y)*H);c.fillStyle=g;c.beginPath();c.arc(pt.x*W,pt.y*H,rad,0,7);c.fill();c.restore();
+    // the newest stroke wins: painting the subject back clears earlier erasing there, and erasing clears earlier painting
+    const other=traceMode==='add'?eraC:traceMode==='erase'?addC:null;
+    if(other){const oc=other.getContext('2d');oc.save();oc.globalCompositeOperation='destination-out';oc.translate((q.x-pt.x)*W,(q.y-pt.y)*H);oc.fillStyle=g;oc.beginPath();oc.arc(pt.x*W,pt.y*H,rad,0,7);oc.fill();oc.restore();}
+    const x=$('cv').getContext('2d');x.save();x.globalAlpha=.3;x.fillStyle=traceMode==='refine'?'#5ad1ff':traceMode==='add'?'#7fd1ad':traceMode==='sharp'?'#f2c14e':traceMode==='obj'?'#ff4fd8':'#f08f9a';x.beginPath();x.arc(q.x*W,q.y*H,rad*.8,0,7);x.fill();x.restore();}
+  last=pt;if(objMode)objVer++;else if(traceMode==='refine'){refUsed=true;}else if(!sharpMode)userUsed=true;
+}
+$('cv').addEventListener('pointerdown',e=>{if(!base)return;if(traceMode==='light'){userLight=cvp(e);traceMode=null;document.querySelectorAll('[data-trace]').forEach(x=>x.setAttribute('aria-pressed','false'));$('lightNote').textContent='Placed by you.';draw();return;}if(traceMode==='face'){facePts=facePts.concat([cvp(e)]);faceCache=null;draw();schedSnap();return;}if(!traceMode||traceMode==='cutpart'){if(smartBusy){$('smartNote').textContent='Still finding your subject. One moment, then click to add anything it missed.';return;}const pt=cvp(e),add=traceMode!=='cutpart'&&!e.altKey;
+  const pm=growRegion(pt,+$('sens').value);parts.push({add,m:pm,pt});partVer++;if(add)focus=pt;
+  { // a click also overrides earlier brush strokes in that area: adding clears erasing there, removing clears painting there
+    const G=gridFor(),cv2=add?eraC:addC;if(cv2){const W2=cv2.width,H2=cv2.height,cx2=cv2.getContext('2d'),im=cx2.getImageData(0,0,W2,H2);let ch=false;
+      for(let y=0;y<H2;y++)for(let x=0;x<W2;x++){const gi=Math.min(G.gh-1,(y/G.C)|0)*G.gw+Math.min(G.gw-1,(x/G.C)|0);if(pm[gi]>.5){const a=(y*W2+x)*4+3;if(im.data[a]){im.data[a]=0;ch=true;}}}
+      if(ch){cx2.putImageData(im,0,0);userVer++;}}}
+  if(traceMode==='cutpart'){traceMode=null;document.querySelectorAll('[data-trace]').forEach(x=>x.setAttribute('aria-pressed','false'));}
+  updParts();flashUntil=performance.now()+1600;draw();setTimeout(draw,1650);return;}painting=true;last=null;$('cv').setPointerCapture(e.pointerId);dab(cvp(e));});
+$('cv').addEventListener('pointermove',e=>{if(painting)dab(cvp(e));});
+['pointerup','pointercancel'].forEach(n=>$('cv').addEventListener(n,()=>{if(!painting)return;painting=false;last=null;userVer++;draw();}));
+document.querySelectorAll('[data-trace]').forEach(b=>b.addEventListener('click',()=>{traceMode=traceMode===b.dataset.trace?null:b.dataset.trace;document.querySelectorAll('[data-trace]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.trace===traceMode));$('cv').style.cursor=traceMode?'cell':'crosshair';draw();}));
+function updParts(){const a=parts.filter(p=>p.add).length,r=parts.length-a;$('partNote').textContent=parts.length?`${a} part${a===1?'':'s'} added${r?`, ${r} removed`:''}. The outline flashes after each click.`:'No fixes yet.';}
+$('smartRun').addEventListener('click',()=>{smart=null;smartFor=null;maskCache=null;findSubject();});
+$('partUndo').addEventListener('click',()=>{parts.pop();partVer++;updParts();flashUntil=performance.now()+1200;draw();setTimeout(draw,1250);});
+$('partClear').addEventListener('click',()=>{parts=[];partVer++;updParts();draw();});
+$('sens').addEventListener('change',()=>{if(!parts.length)return;parts=parts.map(p=>({...p,m:growRegion(p.pt,+$('sens').value)}));partVer++;flashUntil=performance.now()+1600;draw();setTimeout(draw,1650);});
+function findFeet(){if(!base)return;const W=$('cv').width,H=$('cv').height,M=subjectMask(W,H);let low=0;
+  for(let y=H-1;y>0&&!low;y-=2){let c=0;for(let x=0;x<W;x+=4)if(M[y*W+x]>.5)c++;if(c>2)low=y;}
+  if(low){const v=Math.min(98,Math.round(low/H*100+.5));$('waterline').value=v;$('waterlinev').textContent=v;}draw();}
+$('feetBtn').addEventListener('click',findFeet);
+$('reflType').addEventListener('change',()=>{const f=$('reflType').value==='floor';$('lineLabel').textContent=f?'Floor line (at the feet)':'Waterline';$('feetBtn').style.display=f?'':'none';if(f)findFeet();else draw();});
+$('fxReflect').addEventListener('change',()=>{if($('fxReflect').checked&&$('reflType').value==='floor')findFeet();});
+$('lightAuto').addEventListener('click',()=>{userLight=null;$('lightNote').textContent='Found automatically (the brightest area).';draw();});
+// ----- undo / redo: every change is remembered, so you can step back through your edits -----
+let hist=[],redoS=[],restoring=false,snapT=0,cvVer=0;
+const cloneC=c=>{if(!c)return null;const n=document.createElement('canvas');n.width=c.width;n.height=c.height;n.getContext('2d').drawImage(c,0,0);return n;};
+function snap(){
+  const inputs={};document.querySelectorAll('#studio input[id],#studio select[id]').forEach(e=>{if(e.type==='file')return;inputs[e.id]=/checkbox|radio/.test(e.type)?e.checked:e.value;});
+  const prev=hist[hist.length-1],same=prev&&prev.cvVer===cvVer;
+  return{inputs,vibe,mix:{...mix},fixes:[...fixOn],userLight,facePts:facePts.slice(),focus:{...focus},parts:parts.slice(),userUsed,refUsed,cvVer,
+    add:same?prev.add:cloneC(addC),era:same?prev.era:cloneC(eraC),ref:same?prev.ref:cloneC(refC),
+    elems:same?prev.elems:Object.fromEntries(Object.entries(elems).map(([k,v])=>[k,{amt:v.amt,c:cloneC(v.c)}])),
+    elemAmts:Object.fromEntries(Object.entries(elems).map(([k,v])=>[k,v.amt])),
+    objs:same?prev.objs:objs.map(o=>({name:o.name,c:cloneC(o.c)}))};
+}
+const sig=h=>JSON.stringify([h.inputs,h.vibe,h.mix,h.fixes,h.userLight,h.facePts,h.parts.length,h.cvVer,h.elemAmts]);
+function pushSnap(){if(restoring||!base)return;const n=snap();if(hist.length&&sig(hist[hist.length-1])===sig(n))return;markDirty(current);hist.push(n);if(hist.length>40)hist.shift();redoS=[];undoBtns();}
+function schedSnap(){clearTimeout(snapT);snapT=setTimeout(pushSnap,350);}
+function undoBtns(){$('undo').disabled=hist.length<2;$('redo').disabled=!redoS.length;}
+function restore(h){
+  restoring=true;
+  Object.entries(h.inputs).forEach(([id,v])=>{const e=$(id);if(!e)return;if(/checkbox|radio/.test(e.type))e.checked=v;else e.value=v;const l=$(id+'v');if(l)l.textContent=v+(id==='amt'?'%':'');});
+  vibe=h.vibe;mix={...h.mix};fixOn.clear();h.fixes.forEach(f=>fixOn.add(f));
+  $('fixes').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',fixOn.has(b.dataset.fix)));$('faceBox').style.display=fixOn.has('face')?'block':'none';$('noiseBox').style.display=fixOn.has('noise')?'block':'none';$('smoothBox').style.display=fixOn.has('smooth')?'block':'none';
+  userLight=h.userLight;facePts=(h.facePts||[]).slice();focus={...h.focus};parts=h.parts.slice();userUsed=h.userUsed;refUsed=h.refUsed;
+  const put=(dst,src)=>{const x=dst.getContext('2d');x.globalCompositeOperation='source-over';x.clearRect(0,0,dst.width,dst.height);if(src)x.drawImage(src,0,0);};
+  put(addC,h.add);put(eraC,h.era);put(refC,h.ref);
+  elems={};Object.entries(h.elems).forEach(([k,v])=>{const c=cloneC(v.c);elems[k]={amt:h.elemAmts[k]??v.amt,c};});
+  objs=h.objs.map(o=>({name:o.name,c:cloneC(o.c)}));objCur=objs.length-1;
+  cvVer=h.cvVer;renderMix();renderElems();renderObjs();updParts();
+  maskCache=null;softCache=null;faceCache=null;fillCache=null;shpCache=null;featherCache=null;userVer++;objVer++;partVer++;
+  restoring=false;undoBtns();draw();
+}
+$('undo').addEventListener('click',()=>{if(hist.length<2)return;redoS.push(hist.pop());restore(hist[hist.length-1]);});
+$('redo').addEventListener('click',()=>{if(!redoS.length)return;const h=redoS.pop();hist.push(h);restore(h);});
+addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey)||e.key.toLowerCase()!=='z'||!base||$('studio').style.display==='none')return;if(/INPUT|TEXTAREA/.test(document.activeElement?.tagName)&&document.activeElement.type==='text')return;e.preventDefault();$(e.shiftKey?'redo':'undo').click();});
+['input','change'].forEach(t=>$('studio').addEventListener(t,e=>{if(!e.target.closest('#sess'))schedSnap();}));
+$('studio').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!['undo','redo','before','copyRecipe','dlEdit','dlBA','dlRecipe'].includes(b.id)&&!b.closest('.zoom'))schedSnap();});
+$('cv').addEventListener('pointerup',()=>{cvVer++;schedSnap();});
+// ----- downloads: save a reference copy to keep open beside Affinity -----
+let DL=null;const inClaude=!!(window.claude&&window.claude.use);
+$('dlRow').style.display=inClaude?'none':'inline-flex';
+if(inClaude)(async()=>{try{DL=await window.claude.use('downloads');}catch(e){DL=null;}if(DL)$('dlRow').style.display='inline-flex';})();
+async function saveDownload(name,data,btn){ // on your own website this is a normal browser download
+  if(DL){await DL.save({filename:name,data});return;}
+  const blob=data instanceof Blob?data:new Blob([data],{type:'text/plain'}),u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);}
+const baseName=()=>(current?.name||'photo').replace(/\.[^.]+$/,'').replace(/[^\p{L}\p{N} ._-]/gu,'');
+async function saveFile(name,data,btn){const t=btn.textContent;try{await saveDownload(name,data,btn);btn.textContent='Saved ✓';}catch(e){btn.textContent=e&&e.code==='declined'?'Cancelled':'Couldn\'t save';}setTimeout(()=>btn.textContent=t,1800);}
+$('dlEdit').addEventListener('click',async e=>{const btn=e.currentTarget;if(!base)return;const b=await new Promise(r=>$('cv').toBlob(r,'image/jpeg',.92));saveFile(baseName()+' - '+getV().name.replace(/[^\p{L}\p{N} ]/gu,'')+'.jpg',b,btn);});
+$('dlBA').addEventListener('click',async e=>{const btn=e.currentTarget;if(!base)return;const W=$('cv').width,H=$('cv').height,c=document.createElement('canvas'),pad=Math.round(W*.02),lab=Math.round(W*.05);
+  c.width=W*2+pad*3;c.height=H+pad*2+lab;const x=c.getContext('2d');x.fillStyle='#1b1a1d';x.fillRect(0,0,c.width,c.height);
+  const o=document.createElement('canvas');o.width=W;o.height=H;o.getContext('2d').putImageData(base,0,0);x.drawImage(o,pad,pad+lab);x.drawImage($('cv'),W+pad*2,pad+lab);
+  x.fillStyle='#f2eaef';x.font=`600 ${Math.round(lab*.5)}px Poppins, sans-serif`;x.fillText('Before',pad,pad+lab*.65);x.fillText('After: '+getV().name,W+pad*2,pad+lab*.65);
+  const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.9));saveFile(baseName()+' - before and after.jpg',b,btn);});
+$('dlRecipe').addEventListener('click',e=>{saveFile(baseName()+' - Affinity steps.txt',$('recipe').dataset.text||'',e.currentTarget);});
+// ----- session bar -----
+let nameMode=null;
+function askName(mode,val){nameMode=mode;$('projName').style.display='block';$('projNameIn').value=val||'';$('projNameIn').focus();}
+$('projNew').addEventListener('click',()=>askName('new',''));
+$('projRename').addEventListener('click',()=>{const pr=projects.find(x=>x.id===projId);askName('rename',pr?pr.name:'');});
+$('projNameX').addEventListener('click',()=>{$('projName').style.display='none';});
+$('projNameIn').addEventListener('keydown',e=>{if(e.key==='Enter')$('projNameOk').click();});
+$('projNameOk').addEventListener('click',async()=>{const v=$('projNameIn').value.trim()||'Untitled session';$('projName').style.display='none';
+  if(nameMode==='new'){const pr=await newProject(v);await switchProject(pr.id);}else{const pr=projects.find(x=>x.id===projId);if(pr){pr.name=v;await saveProjMeta();renderProjSel();}}});
+$('projSel').addEventListener('change',e=>switchProject(e.target.value));
+let delArm=false;
+$('projDel').addEventListener('click',async()=>{const pr=projects.find(x=>x.id===projId);if(!pr)return;
+  if(!delArm){delArm=true;$('projDel').textContent=`Click again to delete "${pr.name}"`;setTimeout(()=>{delArm=false;$('projDel').textContent='Delete';},3500);return;}
+  delArm=false;$('projDel').textContent='Delete';const recs=await recordsFor(projId);await tx('photos','readwrite',st=>{recs.forEach(r=>st.delete(r.key));});
+  await tx('projects','readwrite',st=>st.delete(projId));projects=projects.filter(x=>x.id!==projId);dirty.clear();current=null;
+  if(!projects.length){const n=await newProject('My first session');}await switchProject(projects[0].id);});
+// backups: one file with every session, to move to another device or keep safe
+const b64=u8=>{let s2='';for(let i=0;i<u8.length;i+=32768)s2+=String.fromCharCode.apply(null,u8.subarray(i,i+32768));return btoa(s2);};
+const unb64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+async function enc(v){if(v instanceof Blob)return{$blob:b64(new Uint8Array(await v.arrayBuffer())),type:v.type};if(v instanceof Uint8Array)return{$u8:b64(v)};
+  if(Array.isArray(v))return Promise.all(v.map(enc));if(v&&typeof v==='object'){const o={};for(const[k,x]of Object.entries(v))o[k]=await enc(x);return o;}return v;}
+function dec(v){if(v&&typeof v==='object'){if('$blob'in v)return new Blob([unb64(v.$blob)],{type:v.type});if('$u8'in v)return unb64(v.$u8);if(Array.isArray(v))return v.map(dec);const o={};for(const[k,x]of Object.entries(v))o[k]=dec(x);return o;}return v;}
+$('projBackup').addEventListener('click',async e=>{const btn=e.currentTarget,t=btn.textContent;btn.textContent='Preparing…';
+  try{if(current&&base)dirty.add(current);await saveNow();await loadProjects();const ph=await tx('photos','readonly',st=>reqP(st.getAll()));
+    const data=JSON.stringify({app:'cull-studio',version:1,saved:new Date().toISOString(),projects:projects,photos:await enc(ph)});
+    await saveDownload('The Photo Studio backup '+new Date().toISOString().slice(0,10)+'.json',new Blob([data],{type:'application/json'}),btn);}
+  catch(err){btn.textContent='Backup failed';}setTimeout(()=>btn.textContent=t,2200);});
+$('projRestore').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const j=JSON.parse(await f.text());if(j.app!=='cull-studio')throw 0;const ph=dec(j.photos);
+    await tx('projects','readwrite',st=>{j.projects.forEach(p=>st.put(p));});await tx('photos','readwrite',st=>{ph.forEach(r=>st.put(r));});
+    await loadProjects();renderProjSel();$('saveNote').textContent=`Restored ${j.projects.length} session${j.projects.length>1?'s':''} from the backup.`;await switchProject(projId&&projects.find(x=>x.id===projId)?projId:projects[0].id);}
+  catch(err){$('saveNote').textContent='That file isn\'t a Photo Studio backup.';}});
+bootProjects();
+// on your own website: work offline and install like an app
+if('serviceWorker' in navigator&&!inClaude&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+$('objNew').addEventListener('click',()=>{objCur=-1;renderObjs();if(traceMode!=='obj')document.querySelector('[data-trace="obj"]').click();});
+$('objList').addEventListener('click',e=>{const s1=e.target.dataset.osel,d1=e.target.dataset.odel;
+  if(s1!=null){objCur=+s1;renderObjs();if(traceMode!=='obj')document.querySelector('[data-trace="obj"]').click();}
+  if(d1!=null){objs.splice(+d1,1);objs.forEach((o,i)=>o.name='Object '+(i+1));objCur=objs.length?Math.min(objCur,objs.length-1):-1;objVer++;renderObjs();draw();}});
+$('elemList').addEventListener('input',e=>{const n=e.target.dataset.amt;if(n&&elems[n]){elems[n].amt=+e.target.value;draw();}});
+$('elemList').addEventListener('click',e=>{const n=e.target.dataset.del;if(n){delete elems[n];renderElems();userVer++;draw();}});
+$('traceClear').addEventListener('click',()=>{if(base){resetTrace($('cv').width,$('cv').height);draw();}});
+['fxOrbsS','fxFlareS','fxGlowS','fxHazeS','fxGrainS','fxSpillS','fxRaysS','noiseAmt','smoothAmt','reflOp','reflLen','faceAmt','waterline','maskSize','onlyTrace','blurAmt','feather','ground','sharpAmt'].forEach(id=>$(id).addEventListener('input',()=>{const l=$(id+'v');if(l)l.textContent=$(id).value;draw();}));
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
