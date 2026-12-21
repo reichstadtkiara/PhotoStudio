@@ -140,8 +140,15 @@ header p{margin:8px 0 0;max-width:68ch;color:#cfd2ec}
     </label>
     <label class="ctl"><input id="onlyStars" type="checkbox"> Only my stars</label>
     <button type="button" id="copyPicks">Copy file names</button>
+    <button type="button" id="cmpOpen" class="main">Compare edits</button>
+    <button type="button" id="zipAll">⤓ Download all edits (.zip)</button>
   </div>
   <p class="note" id="viewHint">The best frame from each group, highest score first. Star the ones you love. Click a photo to open it in the look studio.</p>
+  <section id="compare" style="display:none" aria-label="Compare edits">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px"><h3 style="font-size:20px;margin:0">Compare edits</h3><button type="button" id="cmpClose">Close</button></div>
+    <p class="note" style="margin:4px 0 10px">Every photo you've edited, as it looks after your edits. The <b>reference</b> photo is the one the others are measured against: click <b>Make reference</b> on any photo to change it. A photo that doesn't match gets the Affinity numbers to bring it in line.</p>
+    <div class="grid" id="cmpGrid"></div>
+  </section>
   <div id="view"></div>
   <textarea id="copyOut" readonly aria-label="File names to copy"></textarea>
 </section>
@@ -189,6 +196,9 @@ header p{margin:8px 0 0;max-width:68ch;color:#cfd2ec}
 .projbar select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 8px;max-width:260px}
 .filebtn{position:relative;display:inline-flex;align-items:center;min-height:44px;padding:8px 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-size:15px}
 #missing img{height:44px;border-radius:5px;margin:2px;vertical-align:middle}
+#compare{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin:0 0 18px}
+.mbar{display:grid;grid-template-columns:5.5em minmax(0,1fr) 3.2em;gap:6px;align-items:center;font-size:12px;color:var(--mute)}.mbar .t{height:7px;background:var(--line);border-radius:4px;position:relative}.mbar .t i{position:absolute;top:-3px;width:4px;height:13px;border-radius:2px;background:var(--plum)}.mbar .t b{position:absolute;left:50%;top:-4px;width:1px;height:15px;background:var(--ink)}
+.refbadge{position:absolute;top:8px;right:8px;background:#0f7f6a;color:#fff;border-radius:99px;padding:2px 10px;font-size:12px;font-weight:600}
 .pop{display:flex;gap:10px;align-items:flex-start;margin:10px 0;font-size:15px}.pop input{width:20px;height:20px;margin-top:3px;accent-color:var(--plum);flex:none}
 .mixrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--bg);border-radius:10px;padding:6px 10px;margin-bottom:6px;font-size:14px}.mixrow b{min-width:11em}.mixrow input{accent-color:var(--plum);width:140px}
 .sess{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:10px 0 16px}.sess img{height:44px;border-radius:6px;vertical-align:middle;margin-right:6px}
@@ -465,16 +475,24 @@ async function packSnap(h){if(!h)return null;return{...h,add:await cBlob(h.add),
 async function unpackSnap(h){if(!h)return null;return{...h,add:await bCanvas(h.add),era:await bCanvas(h.era),ref:await bCanvas(h.ref),
   elems:Object.fromEntries(await Promise.all(Object.entries(h.elems||{}).map(async([k,v])=>[k,{amt:v.amt,c:await bCanvas(v.c)}]))),objs:await Promise.all((h.objs||[]).map(async o=>({name:o.name,c:await bCanvas(o.c)}))),
   parts:(h.parts||[]).map(p=>({add:p.add,pt:p.pt,m:Float32Array.from(p.m,v=>v/255)}))};}
+function measure(c){ // brightness, warmth, color and contrast of a finished edit (from a small copy)
+  const s=document.createElement('canvas'),k=Math.min(1,220/Math.max(c.width,c.height));s.width=Math.max(1,c.width*k|0);s.height=Math.max(1,c.height*k|0);
+  const x=s.getContext('2d',{willReadFrequently:true});x.drawImage(c,0,0,s.width,s.height);const d=x.getImageData(0,0,s.width,s.height).data;
+  let L=0,L2=0,wm=0,sat=0,n=0;for(let i=0;i<d.length;i+=4){const r=d[i]/255,g=d[i+1]/255,b=d[i+2]/255,l=.2126*r+.7152*g+.0722*b,mx=Math.max(r,g,b);L+=l;L2+=l*l;wm+=r-b;sat+=mx?(mx-Math.min(r,g,b))/mx:0;n++;}
+  L/=n;return{bright:L,contrast:Math.sqrt(Math.max(0,L2/n-L*L)),warm:wm/n,sat:sat/n};}
+async function captureEdit(p){
+  if(cleanFor!==p||!cleanC)return;p.editJpeg=await new Promise(r=>cleanC.toBlob(r,'image/jpeg',.9));p.metrics=measure(cleanC);
+  p.recipeText=$('recipe').dataset.text||'';p.lookName=getV().name;if(p.editUrl){URL.revokeObjectURL(p.editUrl);p.editUrl=null;}}
 function markDirty(p){if(!p||!projId)return;dirty.add(p);clearTimeout(saveT);saveT=setTimeout(saveNow,900);$('saveNote').textContent='Saving…';}
 async function saveNow(){
   if(saving){clearTimeout(saveT);saveT=setTimeout(saveNow,600);return;}saving=true;
   try{
     const list=[...dirty];dirty.clear();
     for(const p of list){
-      if(p===current&&base){p.saved=snap();p.smart=smartFor===base?smart:null;p.savedW=base.width;p.savedH=base.height;}
+      if(p===current&&base){await captureEdit(p);p.saved=snap();p.smart=smartFor===base?smart:null;p.savedW=base.width;p.savedH=base.height;}
       const rec={key:pkey(p),proj:projId,name:p.name,size:p.file?p.file.size:p.size||0,star:!!p.star,userPick:!!p.userPick,rot:p.rot||0,
         thumb:p.thumbBlob||null,savedW:p.savedW||0,savedH:p.savedH||0,saved:p.saved?await packSnap(p.saved):null,
-        smart:p.smart?Uint8Array.from(p.smart,v=>Math.round(v*255)):null};
+        smart:p.smart?Uint8Array.from(p.smart,v=>Math.round(v*255)):null,editJpeg:p.editJpeg||null,metrics:p.metrics||null,recipeText:p.recipeText||null,lookName:p.lookName||null};
       if(!rec.thumb&&p.url){try{rec.thumb=p.thumbBlob=await (await fetch(p.url)).blob();}catch(e){}}
       await tx('photos','readwrite',st=>st.put(rec));
     }
@@ -505,7 +523,7 @@ async function switchProject(id){
 }
 async function attachSaved(p){ // reconnect a newly added photo to what was saved for it
   if(!projId)return;try{const rec=await tx('photos','readonly',st=>reqP(st.get(pkey(p))));if(!rec)return;
-    p.star=rec.star;p.userPick=rec.userPick;p.rot=rec.rot;p.thumbBlob=rec.thumb;p.savedRec=rec;}catch(e){}
+    p.star=rec.star;p.userPick=rec.userPick;p.rot=rec.rot;p.thumbBlob=rec.thumb;p.savedRec=rec;p.editJpeg=rec.editJpeg||null;p.metrics=rec.metrics||null;p.recipeText=rec.recipeText||null;p.lookName=rec.lookName||null;}catch(e){}
 }
 async function bootProjects(){
   try{await loadProjects();let id=null;try{id=localStorage.getItem('cullProject');}catch(e){}
@@ -705,7 +723,7 @@ let traceMode=null,vibe='natural',base=null,stats=null,focus={x:.5,y:.45},showBe
 
 async function openStudio(p){
   if(p.savedRec&&!p.saved){const r=p.savedRec;p.savedRec=null;try{p.saved=await unpackSnap(r.saved);p.smart=r.smart?Float32Array.from(r.smart,v=>v/255):null;p.savedW=r.savedW;p.savedH=r.savedH;}catch(e){p.saved=null;}}
-  if(current&&current!==p&&base){markDirty(current);current.saved=snap();current.smart=smartFor===base?smart:null;current.savedW=base.width;current.savedH=base.height;}
+  if(current&&current!==p&&base){await captureEdit(current);markDirty(current);current.saved=snap();current.smart=smartFor===base?smart:null;current.savedW=base.width;current.savedH=base.height;}
   current=p;$('studio').style.display='block';
   $('studioName').textContent=p.name+(p.raw?' · showing the preview stored inside the RAW file':'');
   try{
@@ -1077,11 +1095,10 @@ function denoised(src){
   const r1=Math.max(1,Math.round(W/700)),Ys=guidedJ(Y,Y,W,H,r1,(k*sig)**2),Ys2=guidedJ(Ys,Ys,W,H,r1*2,(k*sig*.55)**2);
   // color speckles: smoothed more, but they follow the brightness edges so lips and eyes don't bleed
   const rc=Math.max(2,Math.round(W/300*(.5+amt))),Uc=guidedJ(Ys2,U,W,H,rc,.0004),Vc=guidedJ(Ys2,V,W,H,rc,.0004);
-  // keep a little of the original texture so nothing looks plastic, then re-sharpen real edges only
-  const keep=.3-.15*amt,bl=boxBlur(Ys2,W,H,1),out=new ImageData(W,H),o=out.data;
+  // keep a little of the original texture so nothing looks plastic (no extra sharpening: it made light lines along eyelids and lashes)
+  const keep=.3-.15*amt,out=new ImageData(W,H),o=out.data;
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x;let v=Ys2[i]+(Y[i]-Ys2[i])*keep;
-    const gx=x>0&&x<W-1?Ys2[i+1]-Ys2[i-1]:0,gy=y>0&&y<H-1?Ys2[i+W]-Ys2[i-W]:0,e=Math.min(1,Math.max(0,(Math.hypot(gx,gy)-3*sig)/(6*sig)));
-    v+=(Ys2[i]-bl[i])*1.1*e;const u=Uc[i],w=Vc[i],r=v+w,b=v+u,g=(v-.299*r-.114*b)/.587;o[i*4]=r*255;o[i*4+1]=g*255;o[i*4+2]=b*255;o[i*4+3]=255;}
+const u=Uc[i],w=Vc[i],r=v+w,b=v+u,g=(v-.299*r-.114*b)/.587;o[i*4]=r*255;o[i*4+1]=g*255;o[i*4+2]=b*255;o[i*4+3]=255;}
   denoiseCache={key,img:out,sig};return out;}
 const skinProb=(r,g,b)=>{const Y=.299*r+.587*g+.114*b,cb=128-.1687*r-.3313*g+.5*b,cr=128+.5*r-.4187*g-.0813*b;if(Y<25||r<=b)return 0;
   const a=Math.min(1,Math.max(0,(cr-132)/8))*Math.min(1,Math.max(0,(180-cr)/8))*Math.min(1,Math.max(0,(cb-72)/8))*Math.min(1,Math.max(0,(130-cb)/8));return a;};
@@ -1152,7 +1169,7 @@ function grade(src,W,H,P){
   whiteTint=wt[3]>50?[wt[0]/wt[3],wt[1]/wt[3],wt[2]/wt[3]]:null;
   return out;
 }
-let lastOut=null,session=null,lastLight=null,userLight=null,orbCount=0;
+let cleanC=null,cleanFor=null,lastOut=null,session=null,lastLight=null,userLight=null,orbCount=0;
 function matchTo(src,W,H,P,out){P.mw=P.mw||0;
   for(let it=0;it<6;it++){const dm=Math.log2(session.target.mean/Math.max(out.mean,.02)),dw=session.target.warm-out.warm;
     if(Math.abs(dm)<.03&&Math.abs(dw)<.004)break;
@@ -1189,10 +1206,10 @@ function paint(){
     const amt=+$('smoothAmt').value/100,L=new Float32Array(N);for(let i=0,p=0;i<N;i++,p+=4)L[i]=(.2126*o[p]+.7152*o[p+1]+.0722*o[p+2])/255;
     const R=Math.max(3,Math.round(W/110)),tone=guidedJ(L,L,W,H,R,.0009+.0025*amt),fine=boxBlur(L,W,H,1),keepTex=.85-.35*amt;
     const g=new Float32Array(N);for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x;g[i]=Math.hypot(L[i+1]-L[i-1],L[i+W]-L[i-W]);}
-    const ge=boxBlur(g,W,H,2); // feature map: where edges are strong (eyes, lashes, brows, lips, nostrils, hairline)
+    const ge=boxBlur(g,W,H,Math.max(4,Math.round(W/180))); // feature map (wide, so the skin right around eyes and lips is left alone): where edges are strong (eyes, lashes, brows, lips, nostrils, hairline)
     for(let i=0,p=0;i<N;i++,p+=4){if(M[i]<.3)continue;let w=skinProb(o[p],o[p+1],o[p+2])*Math.min(1,M[i]*1.4);if(w<.02)continue;
-      w*=Math.max(0,1-ge[i]/.06);if(w<.02)continue;w*=.45+.55*amt;
-      const target=tone[i]+(L[i]-fine[i])*keepTex,dl=(target-L[i])*255*w;o[p]+=dl;o[p+1]+=dl;o[p+2]+=dl;}
+      const fe=Math.min(1,ge[i]/.03);w*=Math.max(0,1-fe);if(w<.02)continue;w*=.45+.55*amt;
+      let dl=(tone[i]+(L[i]-fine[i])*keepTex-L[i])*255*w;if(dl>0)dl*=1-fe;dl=Math.max(-14,Math.min(10,dl));o[p]+=dl;o[p+1]+=dl;o[p+2]+=dl;}
   }
 
   if(fixOn.has('face')||fixOn.has('busy')){const EMb=edgeMask(M,W,H),fa=fixOn.has('face'),bu=fixOn.has('busy'),FM=fa?faceMask(W,H,M):null;
@@ -1362,6 +1379,7 @@ function paint(){
     x.strokeStyle='rgba(255,252,240,.85)';x.lineCap='round';
     [[R,0,1.4],[0,R,1.4],[R*.5,R*.5,.9],[R*.5,-R*.5,.9]].forEach(([dx,dy,lw])=>{const gr=x.createLinearGradient(sx-dx,sy-dy,sx+dx,sy+dy);gr.addColorStop(0,'rgba(255,252,240,0)');gr.addColorStop(.5,'rgba(255,252,240,.95)');gr.addColorStop(1,'rgba(255,252,240,0)');x.strokeStyle=gr;x.lineWidth=Math.max(1,W/900)*lw;x.beginPath();x.moveTo(sx-dx,sy-dy);x.lineTo(sx+dx,sy+dy);x.stroke();});
     x.restore();});
+  {if(!cleanC)cleanC=document.createElement('canvas');cleanC.width=W;cleanC.height=H;cleanC.getContext('2d').drawImage(cv,0,0);cleanFor=current;}
   if(shpUsed&&$('showMask').checked){const sm=sharpMap(W,H).m,im=x.getImageData(0,0,W,H),q=im.data;for(let i=0,p=0;i<N;i++,p+=4){const k=sm[i]*.45;q[p]=q[p]*(1-k)+242*k;q[p+1]=q[p+1]*(1-k)+193*k;q[p+2]*=1-k;}x.putImageData(im,0,0);}
   if(($('showMask').checked||traceMode==='face')&&fixOn.has('face')&&faceCache){const fm=faceCache.m,im=x.getImageData(0,0,W,H),q=im.data;for(let i=0,p=0;i<N;i++,p+=4){const k=fm[i]*.35;q[p]=q[p]*(1-k)+242*k;q[p+1]=q[p+1]*(1-k)+193*k;q[p+2]*=1-k;}x.putImageData(im,0,0);}
   if(($('showMask').checked||performance.now()<flashUntil||traceMode==='add'||traceMode==='erase')&&M){const im=x.getImageData(0,0,W,H),q=im.data;for(let i=0,p=0;i<N;i++,p+=4){const k=(1-M[i])*.6;q[p]=q[p]*(1-k)+200*k;q[p+1]*=1-k;q[p+2]=q[p+2]*(1-k)+120*k;}x.putImageData(im,0,0);}
@@ -1840,6 +1858,49 @@ $('projRestore').addEventListener('change',async e=>{const f=e.target.files[0];e
 bootProjects();
 // on your own website: work offline and install like an app
 if('serviceWorker' in navigator&&!inClaude&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+// ----- compare edits -----
+let cmpRef=null;
+const editedPhotos=()=>photos.filter(p=>p.editJpeg&&p.metrics);
+function renderCompare(){
+  const list=editedPhotos();if(!list.length){$('cmpGrid').innerHTML='<p class="note">No edited photos yet. Open a photo, edit it, and it will show up here.</p>';return;}
+  let ref=list.find(p=>p===cmpRef)||(session&&list.find(p=>p.name===session.heroName))||list[0];cmpRef=ref;const R=ref.metrics;
+  const bar=(lab,v,txt)=>`<div class="mbar"><span>${lab}</span><div class="t"><b></b><i style="left:calc(${Math.max(2,Math.min(98,50+v*50))}% - 2px)"></i></div><span>${txt}</span></div>`;
+  $('cmpGrid').innerHTML=list.map(p=>{if(!p.editUrl)p.editUrl=URL.createObjectURL(p.editJpeg);const m=p.metrics,isR=p===ref;
+    const dB=Math.log2(Math.max(.02,m.bright)/Math.max(.02,R.bright)),dW=(m.warm-R.warm)*6,dS=(m.sat-R.sat)/Math.max(.05,R.sat),dC=(m.contrast-R.contrast)/Math.max(.03,R.contrast);
+    const tips=[];if(!isR){if(Math.abs(dB)>.12)tips.push(`Exposure ${dB>0?'−':'+'}${Math.abs(dB).toFixed(1)} stops`);if(Math.abs(dW)>.12)tips.push(`White Balance ${dW>0?'−':'+'}${Math.round(Math.abs(dW)*25)}% (${dW>0?'cooler':'warmer'})`);
+      if(Math.abs(dS)>.12)tips.push(`Vibrance ${dS>0?'−':'+'}${Math.round(Math.abs(dS)*40)}%`);if(Math.abs(dC)>.15)tips.push(`Contrast ${dC>0?'−':'+'}${Math.round(Math.abs(dC)*40)}%`);}
+    const pct=v=>(v>=0?'+':'−')+Math.abs(Math.round(v*100))+'%';
+    return`<div class="card"><div style="position:relative"><button class="pic" data-open="${p.id}" style="width:100%" aria-label="Edit ${esc(p.name)}"><img src="${p.editUrl}" alt=""></button>${isR?'<span class="refbadge">Reference</span>':''}</div>
+      <div class="info"><span class="name">${esc(p.name)}</span><span>${esc(p.lookName||'')}</span>
+      ${bar('Brightness',dB,isR?'':pct(Math.pow(2,dB)-1))}${bar('Warmth',dW,isR?'':pct(dW*.25))}${bar('Color',dS,isR?'':pct(dS))}${bar('Contrast',dC,isR?'':pct(dC))}
+      <span class="why">${isR?'Everything else is measured against this photo.':tips.length?'To match the reference in Affinity: '+tips.join(', ')+'.':'Matches the reference well.'}</span></div>
+      ${isR?'':`<button class="open" data-ref="${p.id}">Make reference</button>`}</div>`;}).join('');
+}
+$('cmpOpen').addEventListener('click',async()=>{if(current&&base){dirty.add(current);await saveNow();}$('compare').style.display='block';renderCompare();$('compare').scrollIntoView({behavior:'smooth',block:'start'});});
+$('cmpClose').addEventListener('click',()=>{$('compare').style.display='none';});
+$('cmpGrid').addEventListener('click',e=>{const r=e.target.closest('[data-ref]');if(r){cmpRef=photos[+r.dataset.ref];renderCompare();return;}const op=e.target.closest('[data-open]');if(op)openStudio(photos[+op.dataset.open]);});
+// ----- download every edit at once: one .zip with the edited photos and each photo's Affinity steps -----
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
+const crc32=u=>{let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRC[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0;};
+async function makeZip(files){ // simple, uncompressed zip (photos are already compressed)
+  const enc=new TextEncoder(),parts=[],central=[];let off=0;
+  for(const f of files){const name=enc.encode(f.name),data=f.data instanceof Uint8Array?f.data:new Uint8Array(await f.data.arrayBuffer()),crc=crc32(data);
+    const h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint32(14,crc,true);h.setUint32(18,data.length,true);h.setUint32(22,data.length,true);h.setUint16(26,name.length,true);
+    parts.push(h.buffer,name,data);
+    const c=new DataView(new ArrayBuffer(46));c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint32(16,crc,true);c.setUint32(20,data.length,true);c.setUint32(24,data.length,true);c.setUint16(28,name.length,true);c.setUint32(42,off,true);
+    central.push(c.buffer,name);off+=30+name.length+data.length;}
+  const csize=central.reduce((a,b)=>a+(b.byteLength||b.length),0),e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,csize,true);e.setUint32(16,off,true);
+  return new Blob([...parts,...central,e.buffer],{type:'application/zip'});}
+$('zipAll').addEventListener('click',async e=>{const btn=e.currentTarget,t=btn.textContent;
+  if(current&&base){dirty.add(current);await saveNow();}
+  const list=editedPhotos();if(!list.length){btn.textContent='No edited photos yet';setTimeout(()=>btn.textContent=t,2200);return;}
+  btn.textContent=`Packing ${list.length} photo${list.length>1?'s':''}…`;
+  try{const pr=projects.find(x=>x.id===projId),sess=(pr?pr.name:'Session').replace(/[^\p{L}\p{N} _-]/gu,'').trim()||'Session',files=[];
+    for(const p of list){const b=p.name.replace(/\.[^.]+$/,'');files.push({name:`Edited photos/${b} - edited.jpg`,data:p.editJpeg});if(p.recipeText)files.push({name:`Affinity steps/${b} - Affinity steps.txt`,data:new TextEncoder().encode(p.recipeText)});}
+    files.push({name:'README.txt',data:new TextEncoder().encode(`${sess}\n${list.length} edited photo(s), saved ${new Date().toLocaleString()}.\n\nThese are preview-size references (about 1400 px on the long side) to keep open while you edit the full-size originals in Affinity.\nEach photo's step-by-step Affinity recipe is in the "Affinity steps" folder.\n`)});
+    const zip=await makeZip(files);await saveDownload(`${sess} - edits.zip`,zip,btn);btn.textContent='Saved ✓';}
+  catch(err){btn.textContent='Couldn\'t make the zip';}
+  setTimeout(()=>btn.textContent=t,2200);});
 $('objNew').addEventListener('click',()=>{objCur=-1;renderObjs();if(traceMode!=='obj')document.querySelector('[data-trace="obj"]').click();});
 $('objList').addEventListener('click',e=>{const s1=e.target.dataset.osel,d1=e.target.dataset.odel;
   if(s1!=null){objCur=+s1;renderObjs();if(traceMode!=='obj')document.querySelector('[data-trace="obj"]').click();}
